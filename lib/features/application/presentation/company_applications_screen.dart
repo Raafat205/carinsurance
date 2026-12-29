@@ -37,13 +37,13 @@ class _CompanyApplicationsScreenState
   }
 
   Future<void> _reject(AppUser customer) async {
-    final reasonCtrl = TextEditingController();
+    var reasonText = '';
     final reason = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Reject ${customer.name}'),
         content: TextField(
-          controller: reasonCtrl,
+          onChanged: (value) => reasonText = value,
           maxLines: 3,
           decoration: const InputDecoration(
             labelText: 'Rejection reason (required)',
@@ -56,7 +56,7 @@ class _CompanyApplicationsScreenState
           ),
           FilledButton(
             onPressed: () {
-              final text = reasonCtrl.text.trim();
+              final text = reasonText.trim();
               if (text.length >= 3) Navigator.pop(ctx, text);
             },
             child: const Text('Reject'),
@@ -64,7 +64,6 @@ class _CompanyApplicationsScreenState
         ],
       ),
     );
-    reasonCtrl.dispose();
     if (reason == null || !mounted) return;
 
     final ok = await ref
