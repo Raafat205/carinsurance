@@ -17,7 +17,9 @@ const routes = {
 
 export default async function handler(req, res) {
   const pathname = new URL(req.url, 'http://localhost').pathname;
-  const route = pathname.replace(/^\/api\//, '').replace(/\/$/, '');
+  const route = typeof req.query?.route === 'string'
+    ? req.query.route.replace(/^\/+|\/+$/g, '')
+    : pathname.replace(/^\/api\//, '').replace(/\/$/, '');
   if (!Object.hasOwn(routes, route)) {
     return res.status(404).json({ error: 'Route not found.' });
   }

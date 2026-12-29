@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
@@ -27,17 +28,26 @@ class ApiClient {
       headers['Authorization'] = 'Bearer $token';
     }
 
-    final response = await _client.post(
-      uri,
-      headers: headers,
-      body: jsonEncode(body ?? const {}),
-    );
+    final http.Response response;
+    try {
+      response = await _client.post(
+        uri,
+        headers: headers,
+        body: jsonEncode(body ?? const {}),
+      ).timeout(const Duration(seconds: 45));
+    } on TimeoutException {
+      throw const AppException('The server took too long to respond. Check the connection and try again.');
+    }
 
     Map<String, dynamic> decoded = const {};
     if (response.body.isNotEmpty) {
-      final raw = jsonDecode(response.body);
-      if (raw is Map<String, dynamic>) {
-        decoded = raw;
+      try {
+        final raw = jsonDecode(response.body);
+        if (raw is Map<String, dynamic>) {
+          decoded = raw;
+        }
+      } on FormatException {
+        throw AppException('The server returned an unexpected response (HTTP ${response.statusCode}).');
       }
     }
 
