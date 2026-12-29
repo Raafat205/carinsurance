@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../../../core/services/api_client.dart';
 import '../../../core/services/cloudinary_service.dart';
 import '../../auth/domain/app_user.dart';
@@ -10,9 +11,9 @@ class AccidentRepository {
     ApiClient? apiClient,
     CloudinaryService? cloudinary,
     FirebaseFirestore? firestore,
-  })  : _apiClient = apiClient ?? ApiClient(),
-        _cloudinary = cloudinary ?? CloudinaryService(apiClient ?? ApiClient()),
-        _firestore = firestore ?? FirebaseFirestore.instance;
+  }) : _apiClient = apiClient ?? ApiClient(),
+       _cloudinary = cloudinary ?? CloudinaryService(apiClient ?? ApiClient()),
+       _firestore = firestore ?? FirebaseFirestore.instance;
 
   final ApiClient _apiClient;
   final CloudinaryService _cloudinary;
@@ -37,11 +38,7 @@ class AccidentRepository {
       body: {
         'description': description.trim(),
         'incidentAt': incidentAt,
-        'location': {
-          'lat': lat,
-          'lng': lng,
-          'address': address.trim(),
-        },
+        'location': {'lat': lat, 'lng': lng, 'address': address.trim()},
         'photoUrls': photoUrls,
       },
     );
@@ -53,9 +50,8 @@ class AccidentRepository {
     return _firestore
         .collection('accidents')
         .where('customerId', isEqualTo: customerId)
-        .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((snap) => snap.docs.map(Accident.fromFirestore).toList());
+        .map(_sortedAccidents);
   }
 
   Stream<List<Accident>> watchAllAccidents() {
@@ -70,9 +66,22 @@ class AccidentRepository {
     return _firestore
         .collection('accidents')
         .where('assignedTruckId', isEqualTo: truckId)
-        .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((snap) => snap.docs.map(Accident.fromFirestore).toList());
+        .map(_sortedAccidents);
+  }
+
+  List<Accident> _sortedAccidents(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+  ) {
+    final docs = snapshot.docs.toList()
+      ..sort((a, b) {
+        final aTime = a.data()['createdAt'] as Timestamp?;
+        final bTime = b.data()['createdAt'] as Timestamp?;
+        return (bTime?.millisecondsSinceEpoch ?? 0).compareTo(
+          aTime?.millisecondsSinceEpoch ?? 0,
+        );
+      });
+    return docs.map(Accident.fromFirestore).toList();
   }
 
   Stream<Accident?> watchAccident(String accidentId) {

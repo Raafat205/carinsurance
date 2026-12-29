@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../../../core/services/api_client.dart';
 import '../../../core/services/cloudinary_service.dart';
 import '../../auth/domain/app_user.dart';
@@ -11,10 +12,10 @@ class ApplicationRepository {
     CloudinaryService? cloudinary,
     FirebaseFirestore? firestore,
     FirebaseAuth? auth,
-  })  : _apiClient = apiClient ?? ApiClient(),
-        _cloudinary = cloudinary ?? CloudinaryService(apiClient ?? ApiClient()),
-        _firestore = firestore ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance;
+  }) : _apiClient = apiClient ?? ApiClient(),
+       _cloudinary = cloudinary ?? CloudinaryService(apiClient ?? ApiClient()),
+       _firestore = firestore ?? FirebaseFirestore.instance,
+       _auth = auth ?? FirebaseAuth.instance;
 
   final ApiClient _apiClient;
   final CloudinaryService _cloudinary;
@@ -73,9 +74,18 @@ class ApplicationRepository {
     return _firestore
         .collection('users')
         .where('role', isEqualTo: 'customer')
-        .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((snap) => snap.docs.map(AppUser.fromFirestore).toList());
+        .map((snap) {
+          final docs = snap.docs.toList()
+            ..sort((a, b) {
+              final aTime = a.data()['createdAt'] as Timestamp?;
+              final bTime = b.data()['createdAt'] as Timestamp?;
+              return (bTime?.millisecondsSinceEpoch ?? 0).compareTo(
+                aTime?.millisecondsSinceEpoch ?? 0,
+              );
+            });
+          return docs.map(AppUser.fromFirestore).toList();
+        });
   }
 
   Future<void> approveApplication(String customerId) async {
