@@ -57,7 +57,11 @@ For Vercel, connect the repository with the root directory set to `server`. Conf
 | `PAYMENT_MODE` | `mock` for development or `paymob` |
 | `PAYMOB_API_KEY`, `PAYMOB_INTEGRATION_ID`, `PAYMOB_IFRAME_ID`, `PAYMOB_HMAC_SECRET` | Paymob configuration when enabled |
 
-Keep credentials on the server. Mock payments are for development. Review payment and authentication security before any production deployment.
+The complete variable list is in [server/.env.example](server/.env.example). Copy it to `server/.env` for local development and fill it with development values supplied by your team. The file is ignored by Git.
+
+For a local seed run, Node can load that file explicitly from the `server` directory with `node --env-file=.env scripts/seed.js`. Set the same variables in Vercel for the deployed API. Share actual credentials through your team's private channel or grant access to the shared development services.
+
+Mock payments are for development. Review payment and authentication security before any production deployment.
 
 ### Run the app
 
