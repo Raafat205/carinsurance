@@ -1,16 +1,54 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
 import '../../../core/config/app_config.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_providers.dart';
+import 'application_providers.dart';
 
-class CustomerStatusScreen extends ConsumerWidget {
+class CustomerStatusScreen extends ConsumerStatefulWidget {
   const CustomerStatusScreen({super.key, required this.user});
 
   final AppUser user;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CustomerStatusScreen> createState() =>
+      _CustomerStatusScreenState();
+}
+
+class _CustomerStatusScreenState extends ConsumerState<CustomerStatusScreen> {
+  bool _openingPayment = false;
+
+  Future<void> _openPayment() async {
+    if (_openingPayment) return;
+    setState(() => _openingPayment = true);
+    try {
+      final response = await ref
+          .read(apiClientProvider)
+          .post('/api/payments/create');
+      final url = Uri.tryParse(response['paymentUrl']?.toString() ?? '');
+      if (url == null || url.scheme != 'https' || url.host.isEmpty) {
+        throw const AppException(
+          'The server returned an invalid payment link.',
+        );
+      }
+      await const MethodChannel('car_insurance_app/open_url')
+          .invokeMethod<bool>('open', url.toString());
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(mapErrorToMessage(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _openingPayment = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = widget.user;
     final theme = Theme.of(context);
     final plan = AppConfig.findPlan(user.planId);
     final status = user.applicationStatus;
@@ -32,8 +70,7 @@ class CustomerStatusScreen extends ConsumerWidget {
         icon = Icons.mark_email_read_outlined;
         accent = Colors.orange;
         headline = 'Approved — Awaiting Payment';
-        message =
-            'Your application is approved! Check your email (${user.email}) for the payment link. Once paid, we will email your Insurance ID.';
+        message = 'Your application is approved. Open a fresh payment link below to activate your policy.';
         break;
       case ApplicationStatus.rejected:
         icon = Icons.cancel_outlined;
@@ -57,7 +94,8 @@ class CustomerStatusScreen extends ConsumerWidget {
         actions: [
           IconButton(
             tooltip: 'Sign Out',
-            onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
+            onPressed: () =>
+                ref.read(authControllerProvider.notifier).signOut(),
             icon: const Icon(Icons.logout),
           ),
         ],
@@ -87,6 +125,22 @@ class CustomerStatusScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(message, textAlign: TextAlign.center),
+                      if (status ==
+                          ApplicationStatus.approvedAwaitingPayment) ...[
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed: _openingPayment ? null : _openPayment,
+                          child: _openingPayment
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text('Open payment'),
+                        ),
+                      ],
                       const Divider(height: 28),
                       Text('Applicant: ${user.name}'),
                       if (plan != null)

@@ -11,8 +11,16 @@ import { getPlan } from '../../lib/plans.js';
 import { createPaymobCheckoutUrl } from '../../lib/paymob.js';
 
 export function getPublicBaseUrl(req) {
-  if (process.env.PUBLIC_BASE_URL) {
-    return process.env.PUBLIC_BASE_URL.replace(/\/+$/, '');
+  const configured = process.env.PUBLIC_BASE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : '');
+  if (configured) {
+    const url = new URL(configured);
+    if (url.protocol !== 'https:') {
+      throw new Error('PUBLIC_BASE_URL must use HTTPS.');
+    }
+    return url.origin;
   }
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const host = req.headers['x-forwarded-host'] || req.headers.host;

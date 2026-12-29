@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/api_client.dart';
 import '../data/auth_repository.dart';
@@ -18,10 +19,14 @@ final authStateProvider = StreamProvider<User?>((ref) {
   return ref.watch(authRepositoryProvider).authStateChanges();
 });
 
+final sessionUidProvider = Provider<String?>((ref) {
+  return ref.watch(authStateProvider.select((state) => state.value?.uid));
+});
+
 final currentAppUserProvider = StreamProvider<AppUser?>((ref) {
-  final authUser = ref.watch(authStateProvider).value;
-  if (authUser == null) return Stream.value(null);
-  return ref.watch(authRepositoryProvider).watchUser(authUser.uid);
+  final uid = ref.watch(sessionUidProvider);
+  if (uid == null) return Stream.value(null);
+  return ref.watch(authRepositoryProvider).watchUser(uid);
 });
 
 class AuthController extends Notifier<AsyncValue<void>> {
@@ -34,10 +39,9 @@ class AuthController extends Notifier<AsyncValue<void>> {
   }) async {
     state = const AsyncLoading();
     try {
-      await ref.read(authRepositoryProvider).signInWithEmail(
-            email: email,
-            password: password,
-          );
+      await ref
+          .read(authRepositoryProvider)
+          .signInWithEmail(email: email, password: password);
       state = const AsyncData(null);
       return true;
     } catch (e, st) {
@@ -52,10 +56,9 @@ class AuthController extends Notifier<AsyncValue<void>> {
   }) async {
     state = const AsyncLoading();
     try {
-      await ref.read(authRepositoryProvider).signInWithInsuranceId(
-            insuranceId: insuranceId,
-            password: password,
-          );
+      await ref
+          .read(authRepositoryProvider)
+          .signInWithInsuranceId(insuranceId: insuranceId, password: password);
       state = const AsyncData(null);
       return true;
     } catch (e, st) {

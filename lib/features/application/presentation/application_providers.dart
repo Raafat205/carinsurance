@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/api_client.dart';
 import '../../../core/services/cloudinary_service.dart';
 import '../../auth/domain/app_user.dart';
+import '../../auth/presentation/auth_providers.dart';
 import '../data/application_repository.dart';
 
 final apiClientProvider = Provider<ApiClient>((ref) => ApiClient());
@@ -20,6 +22,7 @@ final applicationRepositoryProvider = Provider<ApplicationRepository>(
 );
 
 final customerApplicationsProvider = StreamProvider<List<AppUser>>((ref) {
+  if (ref.watch(sessionUidProvider) == null) return Stream.value([]);
   return ref.watch(applicationRepositoryProvider).watchCustomerApplications();
 });
 
@@ -41,7 +44,9 @@ class ApplicationController extends Notifier<AsyncValue<void>> {
   }) async {
     state = const AsyncLoading();
     try {
-      await ref.read(applicationRepositoryProvider).registerCustomer(
+      await ref
+          .read(applicationRepositoryProvider)
+          .registerCustomer(
             name: name,
             phone: phone,
             email: email,
@@ -64,7 +69,9 @@ class ApplicationController extends Notifier<AsyncValue<void>> {
   Future<bool> approve(String customerId) async {
     state = const AsyncLoading();
     try {
-      await ref.read(applicationRepositoryProvider).approveApplication(customerId);
+      await ref
+          .read(applicationRepositoryProvider)
+          .approveApplication(customerId);
       state = const AsyncData(null);
       return true;
     } catch (e, st) {
@@ -90,5 +97,5 @@ class ApplicationController extends Notifier<AsyncValue<void>> {
 
 final applicationControllerProvider =
     NotifierProvider<ApplicationController, AsyncValue<void>>(
-  ApplicationController.new,
-);
+      ApplicationController.new,
+    );

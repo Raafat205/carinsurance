@@ -22,7 +22,8 @@ export default async function handler(req, res) {
 
   try {
     const body = await readJsonBody(req);
-    const insuranceId = String(body.insuranceId || '').trim().toUpperCase();
+    const insuranceId = String(body.insuranceId || '')
+      .replace(/\s+/g, '').replace(/[‐‑‒–—−]/g, '-').toUpperCase();
     const password = String(body.password || '');
 
     if (!insuranceId || !password) {
@@ -50,7 +51,6 @@ export default async function handler(req, res) {
     const usersSnap = await db
       .collection('users')
       .where('insuranceId', '==', insuranceId)
-      .where('role', '==', 'customer')
       .limit(1)
       .get();
 
@@ -61,7 +61,7 @@ export default async function handler(req, res) {
 
     const userDoc = usersSnap.docs[0];
     const user = userDoc.data();
-    if (user.applicationStatus !== 'active' || !user.email) {
+    if (user.role !== 'customer' || user.applicationStatus !== 'active' || !user.email) {
       await recordFailure(limitRef);
       return sendJson(res, 401, { error: GENERIC_ERROR });
     }
