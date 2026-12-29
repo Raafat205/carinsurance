@@ -91,10 +91,13 @@ class AccidentLocation {
   final double lng;
   final String address;
 
+  bool get hasCoordinates =>
+      lat.isFinite && lng.isFinite && lat.abs() <= 90 && lng.abs() <= 180;
+
   factory AccidentLocation.fromMap(Map<String, dynamic> map) {
     return AccidentLocation(
-      lat: (map['lat'] as num?)?.toDouble() ?? 30.0444,
-      lng: (map['lng'] as num?)?.toDouble() ?? 31.2357,
+      lat: (map['lat'] as num?)?.toDouble() ?? double.nan,
+      lng: (map['lng'] as num?)?.toDouble() ?? double.nan,
       address: (map['address'] ?? '').toString(),
     );
   }
@@ -141,6 +144,9 @@ class MechanicShop {
   final double lat;
   final double lng;
 
+  bool get hasCoordinates =>
+      lat.isFinite && lng.isFinite && lat.abs() <= 90 && lng.abs() <= 180;
+
   factory MechanicShop.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
   ) {
@@ -149,8 +155,8 @@ class MechanicShop {
       id: doc.id,
       name: (data['name'] ?? '').toString(),
       address: (data['address'] ?? '').toString(),
-      lat: (data['lat'] as num?)?.toDouble() ?? 30.0444,
-      lng: (data['lng'] as num?)?.toDouble() ?? 31.2357,
+      lat: (data['lat'] as num?)?.toDouble() ?? double.nan,
+      lng: (data['lng'] as num?)?.toDouble() ?? double.nan,
     );
   }
 }
@@ -211,8 +217,9 @@ class Accident {
       incidentAt: (map['incidentAt'] ?? '').toString(),
       location: locRaw is Map<String, dynamic>
           ? AccidentLocation.fromMap(locRaw)
-          : const AccidentLocation(lat: 30.0444, lng: 31.2357),
-      photoUrls: (map['photoUrls'] as List<dynamic>?)
+          : const AccidentLocation(lat: double.nan, lng: double.nan),
+      photoUrls:
+          (map['photoUrls'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const [],

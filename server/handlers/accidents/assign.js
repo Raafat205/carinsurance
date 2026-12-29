@@ -48,6 +48,10 @@ export default async function handler(req, res) {
 
     const truck = truckSnap.data();
     const shop = shopSnap.data();
+    if (!Number.isFinite(shop.lat) || !Number.isFinite(shop.lng) ||
+        Math.abs(shop.lat) > 90 || Math.abs(shop.lng) > 180) {
+      return sendJson(res, 400, { error: 'The mechanic shop needs valid GPS coordinates.' });
+    }
 
     await accSnap.ref.update({
       assignedTruckId: truckId,

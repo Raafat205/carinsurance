@@ -1,14 +1,12 @@
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../../tracking/data/truck_location_service.dart';
+import '../../tracking/presentation/live_tracking_map.dart';
 import '../domain/accident.dart';
 import 'accident_providers.dart';
 
@@ -130,12 +128,6 @@ class TruckJobDetailScreen extends ConsumerWidget {
             );
           }
 
-          final targetPoint =
-              job.status == AccidentStatus.toMechanic &&
-                  job.mechanicLocation != null
-              ? LatLng(job.mechanicLocation!.lat, job.mechanicLocation!.lng)
-              : LatLng(job.location.lat, job.location.lng);
-
           AccidentStatus? nextStatus;
           String? buttonLabel;
           if (job.status == AccidentStatus.accepted) {
@@ -149,51 +141,10 @@ class TruckJobDetailScreen extends ConsumerWidget {
           return Column(
             children: [
               Expanded(
-                child: FlutterMap(
-                  options: MapOptions(
-                    initialCenter: targetPoint,
-                    initialZoom: 14,
-                  ),
-                  children: [
-                    TileLayer(
-                      urlTemplate:
-                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: AppConfig.osmUserAgent,
-                    ),
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: targetPoint,
-                          width: 40,
-                          height: 40,
-                          child: const Icon(
-                            Icons.location_pin,
-                            color: Colors.red,
-                            size: 40,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Align(
-                      alignment: Alignment.bottomRight,
-                      child: Container(
-                        margin: const EdgeInsets.all(6),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface
-                              .withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          '© OpenStreetMap contributors',
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                      ),
-                    ),
-                  ],
+                child: LiveTrackingMap(
+                  accident: job,
+                  expanded: true,
+                  deviceLocation: true,
                 ),
               ),
               Padding(

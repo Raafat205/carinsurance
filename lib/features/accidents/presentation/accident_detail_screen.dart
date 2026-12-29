@@ -2,11 +2,12 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
-import '../../../core/config/app_config.dart';
+
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_user.dart';
 import '../../tracking/presentation/live_tracking_map.dart';
+import '../../tracking/presentation/navigation_map_style.dart';
 import '../domain/accident.dart';
 import 'accident_providers.dart';
 
@@ -65,11 +66,9 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
     AccidentStatus next, {
     String reason = '',
   }) async {
-    final ok = await ref.read(accidentControllerProvider.notifier).updateStatus(
-          accidentId: id,
-          nextStatus: next,
-          reason: reason,
-        );
+    final ok = await ref
+        .read(accidentControllerProvider.notifier)
+        .updateStatus(accidentId: id, nextStatus: next, reason: reason);
     if (!mounted) return;
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -103,7 +102,9 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
             );
           }
 
-          final point = LatLng(accident.location.lat, accident.location.lng);
+          final point = accident.location.hasCoordinates
+              ? LatLng(accident.location.lat, accident.location.lng)
+              : null;
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -153,19 +154,20 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                 const SizedBox(height: 12),
                 if (accident.status.isLiveTrackingStage)
                   LiveTrackingMap(accident: accident)
+                else if (point == null)
+                  const Text('Accident location is unavailable.')
                 else
                   ClipRRect(
                     borderRadius: BorderRadius.circular(16),
                     child: SizedBox(
                       height: 180,
                       child: FlutterMap(
-                        options: MapOptions(initialCenter: point, initialZoom: 14),
+                        options: MapOptions(
+                          initialCenter: point,
+                          initialZoom: 14,
+                        ),
                         children: [
-                          TileLayer(
-                            urlTemplate:
-                                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            userAgentPackageName: AppConfig.osmUserAgent,
-                          ),
+                          NavigationMapStyle.tiles(),
                           MarkerLayer(
                             markers: [
                               Marker(
@@ -182,22 +184,7 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                           ),
                           Align(
                             alignment: Alignment.bottomRight,
-                            child: Container(
-                              margin: const EdgeInsets.all(6),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.surface
-                                    .withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                '© OpenStreetMap contributors',
-                                style: theme.textTheme.labelSmall,
-                              ),
-                            ),
+                            child: const NavigationMapAttribution(),
                           ),
                         ],
                       ),
@@ -277,10 +264,11 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
     if (accident.status == AccidentStatus.accepted) {
       final trucks = ref.watch(trucksProvider).value ?? const [];
       final shops = ref.watch(mechanicShopsProvider).value ?? const [];
-      _selectedTruckId ??= accident.assignedTruckId ??
+      _selectedTruckId ??=
+          accident.assignedTruckId ??
           (trucks.isNotEmpty ? trucks.first.uid : null);
-      _selectedShopId ??= accident.mechanicShopId ??
-          (shops.isNotEmpty ? shops.first.id : null);
+      _selectedShopId ??=
+          accident.mechanicShopId ?? (shops.isNotEmpty ? shops.first.id : null);
 
       return Card(
         child: Padding(
@@ -298,10 +286,8 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                 decoration: const InputDecoration(labelText: 'Tow Truck'),
                 items: trucks
                     .map(
-                      (t) => DropdownMenuItem(
-                        value: t.uid,
-                        child: Text(t.name),
-                      ),
+                      (t) =>
+                          DropdownMenuItem(value: t.uid, child: Text(t.name)),
                     )
                     .toList(),
                 onChanged: (v) => setState(() => _selectedTruckId = v),
@@ -312,17 +298,15 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                 decoration: const InputDecoration(labelText: 'Mechanic Shop'),
                 items: shops
                     .map(
-                      (s) => DropdownMenuItem(
-                        value: s.id,
-                        child: Text(s.name),
-                      ),
+                      (s) => DropdownMenuItem(value: s.id, child: Text(s.name)),
                     )
                     .toList(),
                 onChanged: (v) => setState(() => _selectedShopId = v),
               ),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: loading ||
+                onPressed:
+                    loading ||
                         _selectedTruckId == null ||
                         _selectedShopId == null
                     ? null

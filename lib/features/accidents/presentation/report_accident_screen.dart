@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geocoding/geocoding.dart';
@@ -6,8 +7,9 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
-import '../../../core/config/app_config.dart';
+
 import '../../../core/errors/app_exception.dart';
+import '../../tracking/presentation/navigation_map_style.dart';
 import '../data/accident_draft_db.dart';
 import 'accident_providers.dart';
 
@@ -28,7 +30,10 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
   final _picker = ImagePicker();
 
   DateTime _incidentAt = DateTime.now();
-  LatLng _pin = const LatLng(30.0444, 31.2357);
+  LatLng _pin = const LatLng(20, 0);
+  bool _locationSelected = false;
+  bool _gettingLocation = false;
+  int _locationRequest = 0;
   String _address = '';
   String? _locationWarning;
   final List<XFile> _photos = [];
@@ -45,6 +50,7 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
   void dispose() {
     _draftDebounce?.cancel();
     _descCtrl.dispose();
+    _mapController.dispose();
     super.dispose();
   }
 
@@ -77,13 +83,14 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
           _descCtrl.text = draft.description;
           _incidentAt = DateTime.tryParse(draft.incidentAt) ?? DateTime.now();
           _pin = LatLng(draft.lat, draft.lng);
+          _locationSelected = true;
           _photos
             ..clear()
             ..addAll(draft.photoPaths.map(XFile.new));
         });
         _mapController.move(_pin, 15);
         return;
-      } else {
+      } else if (mounted) {
         await ref.read(accidentDraftDbProvider).deleteDraft(widget.customerId);
       }
     }
@@ -91,11 +98,16 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
   }
 
   Future<void> _useCurrentLocation() async {
+    final request = ++_locationRequest;
+    if (!mounted) return;
+    setState(() => _gettingLocation = true);
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
+        if (!mounted || request != _locationRequest) return;
         setState(() {
-          _locationWarning = 'GPS is switched off. Tap the map to set your pin.';
+          _locationWarning =
+              'GPS is switched off. Tap the map to set your pin.';
         });
         return;
       }
@@ -105,9 +117,9 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
+        if (!mounted || request != _locationRequest) return;
         setState(() {
-          _locationWarning =
-              'Location permission denied. Tap the map to adjust the pin manually.';
+          _locationWarning = 'Location permission denied. Tap the map to adjust the pin manually.';
         });
         return;
       }
@@ -115,22 +127,29 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
         ),
       );
-      if (!mounted) return;
+      if (!mounted || request != _locationRequest) return;
       final nextPin = LatLng(pos.latitude, pos.longitude);
       setState(() {
         _pin = nextPin;
+        _locationSelected = true;
+        _address = '';
         _locationWarning = null;
       });
       _mapController.move(nextPin, 15);
       await _reverseGeocode(nextPin);
       _scheduleDraftSave();
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || request != _locationRequest) return;
       setState(() {
         _locationWarning = 'Could not fetch GPS. Tap the map to set location.';
       });
+    } finally {
+      if (mounted && request == _locationRequest) {
+        setState(() => _gettingLocation = false);
+      }
     }
   }
 
@@ -140,12 +159,13 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
         point.latitude,
         point.longitude,
       );
-      if (marks.isNotEmpty && mounted) {
+      if (marks.isNotEmpty && mounted && _pin == point) {
         final m = marks.first;
-        final parts = [m.street, m.subLocality, m.locality]
-            .whereType<String>()
-            .where((e) => e.trim().isNotEmpty)
-            .join(', ');
+        final parts = [
+          m.street,
+          m.subLocality,
+          m.locality,
+        ].whereType<String>().where((e) => e.trim().isNotEmpty).join(', ');
         setState(() => _address = parts);
       }
     } catch (_) {
@@ -156,7 +176,10 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
   void _scheduleDraftSave() {
     _draftDebounce?.cancel();
     _draftDebounce = Timer(const Duration(milliseconds: 500), () {
-      ref.read(accidentDraftDbProvider).saveDraft(
+      if (!mounted || !_locationSelected) return;
+      ref
+          .read(accidentDraftDbProvider)
+          .saveDraft(
             AccidentDraft(
               customerId: widget.customerId,
               description: _descCtrl.text,
@@ -183,6 +206,13 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!_locationSelected || _gettingLocation) {
+      setState(
+        () => _locationWarning =
+            'Use GPS or tap the map to choose the accident location.',
+      );
+      return;
+    }
     final id = await ref
         .read(accidentControllerProvider.notifier)
         .createAccident(
@@ -235,51 +265,40 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
                             mapController: _mapController,
                             options: MapOptions(
                               initialCenter: _pin,
-                              initialZoom: 14,
+                              initialZoom: _locationSelected ? 15 : 2,
                               onTap: (_, point) {
-                                setState(() => _pin = point);
+                                _locationRequest++;
+                                setState(() {
+                                  _pin = point;
+                                  _locationSelected = true;
+                                  _gettingLocation = false;
+                                  _locationWarning = null;
+                                  _address = '';
+                                });
                                 _reverseGeocode(point);
                                 _scheduleDraftSave();
                               },
                             ),
                             children: [
-                              TileLayer(
-                                urlTemplate:
-                                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                userAgentPackageName: AppConfig.osmUserAgent,
-                              ),
+                              NavigationMapStyle.tiles(),
                               MarkerLayer(
                                 markers: [
-                                  Marker(
-                                    point: _pin,
-                                    width: 40,
-                                    height: 40,
-                                    child: const Icon(
-                                      Icons.location_pin,
-                                      color: Colors.red,
-                                      size: 40,
+                                  if (_locationSelected)
+                                    Marker(
+                                      point: _pin,
+                                      width: 40,
+                                      height: 40,
+                                      child: const Icon(
+                                        Icons.location_pin,
+                                        color: Colors.red,
+                                        size: 40,
+                                      ),
                                     ),
-                                  ),
                                 ],
                               ),
                               Align(
                                 alignment: Alignment.bottomRight,
-                                child: Container(
-                                  margin: const EdgeInsets.all(6),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.surface
-                                        .withValues(alpha: 0.85),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    '© OpenStreetMap contributors',
-                                    style: theme.textTheme.labelSmall,
-                                  ),
-                                ),
+                                child: const NavigationMapAttribution(),
                               ),
                             ],
                           ),
@@ -288,8 +307,12 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
                             top: 8,
                             child: FloatingActionButton.small(
                               heroTag: 'gps_btn',
-                              onPressed: _useCurrentLocation,
-                              child: const Icon(Icons.my_location),
+                              onPressed: _gettingLocation
+                                  ? null
+                                  : _useCurrentLocation,
+                              child: _gettingLocation
+                                  ? const CircularProgressIndicator()
+                                  : const Icon(Icons.my_location),
                             ),
                           ),
                         ],
