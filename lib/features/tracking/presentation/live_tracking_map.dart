@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -319,74 +320,70 @@ class _TrackingMapViewState extends State<_TrackingMapView>
               ),
             ),
             children: [
-              NavigationMapStyle.tiles(),
-              if (_route != null)
-                PolylineLayer(
-                  polylines: [
-                    Polyline(
-                      points: _route!.points,
-                      strokeWidth: 9,
-                      color: Colors.white,
+              NavigationMapLayer(
+                children: [
+                  if (_route != null)
+                    PolylineLayer(
+                      polylines: [
+                        Polyline(
+                          points: _route!.points,
+                          strokeWidth: 9,
+                          color: Colors.white,
+                        ),
+                        Polyline(
+                          points: _route!.points,
+                          strokeWidth: 7,
+                          color: NavigationMapStyle.routeOutline,
+                        ),
+                        Polyline(
+                          points: _route!.points,
+                          strokeWidth: 5,
+                          color: NavigationMapStyle.routeBlue,
+                        ),
+                      ],
                     ),
-                    Polyline(
-                      points: _route!.points,
-                      strokeWidth: 6,
-                      color: NavigationMapStyle.routeOutline,
-                    ),
-                    Polyline(
-                      points: _route!.points,
-                      strokeWidth: 4,
-                      color: NavigationMapStyle.routeBlue,
-                    ),
-                  ],
-                ),
-              MarkerLayer(
-                markers: [
-                  Marker(
-                    point: _destination,
-                    width: 42,
-                    height: 42,
-                    child: const Icon(
-                      Icons.location_pin,
-                      color: Color(0xffd44238),
-                      size: 40,
-                    ),
-                  ),
-                ],
-              ),
-              AnimatedBuilder(
-                animation: _animation,
-                builder: (context, _) {
-                  final point = _animatedPosition;
-                  return MarkerLayer(
+                  MarkerLayer(
                     markers: [
-                      if (point != null)
-                        Marker(
-                          point: point,
-                          width: 52,
-                          height: 52,
-                          child: Container(
-                            decoration: BoxDecoration(
+                      Marker(
+                        point: _destination,
+                        width: 20,
+                        height: 20,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(
                               color: NavigationMapStyle.routeBlue,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 3),
-                              boxShadow: const [
-                                BoxShadow(color: Colors.black26, blurRadius: 6),
-                              ],
-                            ),
-                            child: Transform.rotate(
-                              angle: _heading * math.pi / 180,
-                              child: const Icon(
-                                Icons.navigation,
-                                color: Colors.white,
-                                size: 29,
-                              ),
+                              width: 5,
                             ),
                           ),
                         ),
+                      ),
                     ],
-                  );
-                },
+                  ),
+                  AnimatedBuilder(
+                    animation: _animation,
+                    builder: (context, _) {
+                      final point = _animatedPosition;
+                      return MarkerLayer(
+                        markers: [
+                          if (point != null)
+                            Marker(
+                              point: point,
+                              width: 42,
+                              height: 42,
+                              child: Transform.rotate(
+                                angle: _heading * math.pi / 180,
+                                child: const CustomPaint(
+                                  painter: _NavigationArrowPainter(),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
               ),
             ],
           ),
@@ -481,4 +478,34 @@ class _TrackingMapViewState extends State<_TrackingMapView>
 class _DeviceGpsException implements Exception {
   const _DeviceGpsException(this.message);
   final String message;
+}
+
+class _NavigationArrowPainter extends CustomPainter {
+  const _NavigationArrowPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final path = ui.Path()
+      ..moveTo(w * .5, h * .08)
+      ..lineTo(w * .91, h * .88)
+      ..lineTo(w * .5, h * .68)
+      ..lineTo(w * .09, h * .88)
+      ..close();
+    canvas.drawShadow(path, Colors.black54, 4, true);
+    canvas.drawPath(path, Paint()..color = Colors.white);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.drawPath(path, Paint()..color = NavigationMapStyle.routeBlue);
+  }
+
+  @override
+  bool shouldRepaint(covariant _NavigationArrowPainter oldDelegate) => false;
 }

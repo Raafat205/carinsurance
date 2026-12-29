@@ -280,20 +280,23 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
                               },
                             ),
                             children: [
-                              NavigationMapStyle.tiles(),
-                              MarkerLayer(
-                                markers: [
-                                  if (_locationSelected)
-                                    Marker(
-                                      point: _pin,
-                                      width: 40,
-                                      height: 40,
-                                      child: const Icon(
-                                        Icons.location_pin,
-                                        color: Colors.red,
-                                        size: 40,
-                                      ),
-                                    ),
+                              NavigationMapLayer(
+                                children: [
+                                  MarkerLayer(
+                                    markers: [
+                                      if (_locationSelected)
+                                        Marker(
+                                          point: _pin,
+                                          width: 40,
+                                          height: 40,
+                                          child: const Icon(
+                                            Icons.location_pin,
+                                            color: Colors.red,
+                                            size: 40,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ],
                               ),
                               Align(

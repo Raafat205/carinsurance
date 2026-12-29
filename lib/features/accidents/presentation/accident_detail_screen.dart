@@ -167,18 +167,21 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                           initialZoom: 14,
                         ),
                         children: [
-                          NavigationMapStyle.tiles(),
-                          MarkerLayer(
-                            markers: [
-                              Marker(
-                                point: point,
-                                width: 36,
-                                height: 36,
-                                child: const Icon(
-                                  Icons.location_pin,
-                                  color: Colors.red,
-                                  size: 36,
-                                ),
+                          NavigationMapLayer(
+                            children: [
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    point: point,
+                                    width: 36,
+                                    height: 36,
+                                    child: const Icon(
+                                      Icons.location_pin,
+                                      color: Colors.red,
+                                      size: 36,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

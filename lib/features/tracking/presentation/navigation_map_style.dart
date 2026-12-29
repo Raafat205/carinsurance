@@ -1,49 +1,36 @@
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A public CARTO basemap key can be supplied with --dart-define.
-/// The OpenStreetMap layer remains available without a key.
 class NavigationMapStyle {
-  static const _cartoKey = String.fromEnvironment('CARTO_BASEMAP_KEY');
-  static const routeBlue = Color(0xff2878e5);
-  static const routeOutline = Color(0xff1853a5);
+  static const routeBlue = Color(0xff3457bb);
+  static const routeOutline = Color(0xff253c86);
+}
 
-  static bool get usesCarto => _cartoKey.isNotEmpty;
+/// A vector basemap with separately styled roads, water, land and labels.
+class NavigationMapLayer extends StatelessWidget {
+  const NavigationMapLayer({super.key, required this.children});
 
-  static TileLayer tiles() => TileLayer(
-    urlTemplate: usesCarto
-        ? 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=${Uri.encodeQueryComponent(_cartoKey)}'
-        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    userAgentPackageName: 'com.carinsurance.demo',
-    maxNativeZoom: 19,
-    tileBuilder: usesCarto ? null : _mutedTile,
-  );
+  final List<Widget> children;
 
-  static Widget _mutedTile(BuildContext context, Widget tile, TileImage image) {
-    return ColorFiltered(
-      colorFilter: const ColorFilter.matrix([
-        0.748,
-        0.229,
-        0.023,
-        0,
-        5,
-        0.068,
-        0.909,
-        0.023,
-        0,
-        5,
-        0.068,
-        0.229,
-        0.703,
-        0,
-        5,
-        0,
-        0,
-        0,
-        1,
-        0,
-      ]),
-      child: tile,
+  @override
+  Widget build(BuildContext context) {
+    if (!MapigradeLayer.isSupported) {
+      return Stack(
+        children: [
+          TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'com.carinsurance.demo',
+          ),
+          ...children,
+        ],
+      );
+    }
+    return MapigradeLayer(
+      style: StyleSource.url('asset://assets/maps/navigation.json'),
+      defaultUserAgent: 'CarInsurance/1.0 (com.carinsurance.demo)',
+      onError: (error) => debugPrint('Navigation map: ${error.message}'),
+      children: children,
     );
   }
 }
@@ -56,11 +43,9 @@ class NavigationMapAttribution extends StatelessWidget {
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
       color: Colors.white,
-      child: Text(
-        NavigationMapStyle.usesCarto
-            ? '© OpenStreetMap contributors © CARTO'
-            : '© OpenStreetMap contributors',
-        style: const TextStyle(color: Colors.black87, fontSize: 10),
+      child: const Text(
+        '© OpenStreetMap · © OpenMapTiles · OpenFreeMap',
+        style: TextStyle(color: Colors.black87, fontSize: 10),
       ),
     ),
   );

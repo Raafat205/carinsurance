@@ -53,6 +53,7 @@ dependencies:
   geocoding: ^5.1.0
   flutter_foreground_task: ^11.0.3
   firebase_messaging: ^17.2.0
+  flutter_mapigrade: ^1.0.6
 
 dev_dependencies:
   flutter_test:
@@ -78,6 +79,7 @@ flutter:
 
   assets:
     - .env.example
+    - assets/maps/navigation.json
 
   # To add assets to your application, add an assets section, like this:
   # assets:
