@@ -20,8 +20,8 @@ class AppConfig {
   AppConfig._();
 
   static String get apiBaseUrl =>
-      dotenv.env['API_BASE_URL']?.trim().isNotEmpty == true
-          ? dotenv.env['API_BASE_URL']!.trim().replaceAll(RegExp(r'/+$'), '')
+      const String.fromEnvironment('API_BASE_URL').isNotEmpty || dotenv.env['API_BASE_URL']?.trim().isNotEmpty == true
+          ? (const String.fromEnvironment('API_BASE_URL').isNotEmpty ? const String.fromEnvironment('API_BASE_URL') : dotenv.env['API_BASE_URL']!.trim()).replaceAll(RegExp(r'/+$'), '')
           : 'http://10.0.2.2:3000';
 
   static String get cloudinaryCloudName =>

@@ -11,9 +11,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   try {
-    await dotenv.load(fileName: '.env');
+    await dotenv.load(fileName: '.env.example');
   } catch (_) {
-    // Public defaults in AppConfig will be used if .env is absent.
+    // Public defaults in AppConfig will be used if the bundled configuration is absent.
   }
 
   var firebaseReady = true;
