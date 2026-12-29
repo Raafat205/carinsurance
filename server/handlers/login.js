@@ -66,20 +66,41 @@ export default async function handler(req, res) {
       return sendJson(res, 401, { error: GENERIC_ERROR });
     }
 
-    const verifyRes = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(webApiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: user.email,
-          password,
-          returnSecureToken: false,
-        }),
-      }
-    );
+    let verifyRes;
+    let verification;
+    try {
+      verifyRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(webApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: user.email,
+            password,
+            returnSecureToken: true,
+          }),
+          signal: AbortSignal.timeout(10000),
+        }
+      );
+      verification = await verifyRes.json();
+    } catch {
+      return sendJson(res, 503, { error: 'Login service is temporarily unavailable. Please try again.' });
+    }
 
     if (!verifyRes.ok) {
+      const code = String(verification.error?.message || '').split(' : ')[0];
+      if (['INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND', 'USER_DISABLED'].includes(code)) {
+        await recordFailure(limitRef);
+        return sendJson(res, 401, { error: GENERIC_ERROR });
+      }
+      if (verifyRes.status === 429 || code === 'TOO_MANY_ATTEMPTS_TRY_LATER') {
+        return sendJson(res, 429, { error: 'Too many attempts. Please try again later.' });
+      }
+      console.error('Firebase password verification unavailable:', verifyRes.status, code);
+      return sendJson(res, 503, { error: 'Login service is temporarily unavailable. Please try again.' });
+    }
+
+    if (verification.localId !== userDoc.id) {
       await recordFailure(limitRef);
       return sendJson(res, 401, { error: GENERIC_ERROR });
     }
