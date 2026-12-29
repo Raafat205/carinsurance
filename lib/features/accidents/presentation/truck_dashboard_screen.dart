@@ -2,6 +2,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
+
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
@@ -34,7 +35,8 @@ class _TruckDashboardScreenState extends ConsumerState<TruckDashboardScreen> {
         actions: [
           IconButton(
             tooltip: 'Sign Out',
-            onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
+            onPressed: () =>
+                ref.read(authControllerProvider.notifier).signOut(),
             icon: const Icon(Icons.logout),
           ),
         ],
@@ -45,21 +47,21 @@ class _TruckDashboardScreenState extends ConsumerState<TruckDashboardScreen> {
         data: (jobs) {
           final filtered = _tabIndex == 0
               ? jobs
-                  .where(
-                    (j) =>
-                        j.status == AccidentStatus.accepted ||
-                        j.status == AccidentStatus.truckOnWay ||
-                        j.status == AccidentStatus.toMechanic,
-                  )
-                  .toList()
+                    .where(
+                      (j) =>
+                          j.status == AccidentStatus.accepted ||
+                          j.status == AccidentStatus.truckOnWay ||
+                          j.status == AccidentStatus.toMechanic,
+                    )
+                    .toList()
               : jobs
-                  .where(
-                    (j) =>
-                        j.status != AccidentStatus.accepted &&
-                        j.status != AccidentStatus.truckOnWay &&
-                        j.status != AccidentStatus.toMechanic,
-                  )
-                  .toList();
+                    .where(
+                      (j) =>
+                          j.status != AccidentStatus.accepted &&
+                          j.status != AccidentStatus.truckOnWay &&
+                          j.status != AccidentStatus.toMechanic,
+                    )
+                    .toList();
 
           if (filtered.isEmpty) {
             return EmptyView(
@@ -98,10 +100,7 @@ class _TruckDashboardScreenState extends ConsumerState<TruckDashboardScreen> {
             icon: Icon(Icons.local_shipping_outlined),
             label: 'Assigned',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.history),
-            label: 'Past Jobs',
-          ),
+          NavigationDestination(icon: Icon(Icons.history), label: 'Past Jobs'),
         ],
       ),
     );
@@ -131,7 +130,8 @@ class TruckJobDetailScreen extends ConsumerWidget {
             );
           }
 
-          final targetPoint = job.status == AccidentStatus.toMechanic &&
+          final targetPoint =
+              job.status == AccidentStatus.toMechanic &&
                   job.mechanicLocation != null
               ? LatLng(job.mechanicLocation!.lat, job.mechanicLocation!.lng)
               : LatLng(job.location.lat, job.location.lng);
@@ -183,9 +183,7 @@ class TruckJobDetailScreen extends ConsumerWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surface
+                          color: Theme.of(context).colorScheme.surface
                               .withValues(alpha: 0.85),
                           borderRadius: BorderRadius.circular(6),
                         ),
@@ -211,6 +209,25 @@ class TruckJobDetailScreen extends ConsumerWidget {
                     Text('Status: ${job.status.label}'),
                     if (job.mechanicShopName != null)
                       Text('Mechanic: ${job.mechanicShopName}'),
+                    if (job.status.isLiveTrackingStage &&
+                        job.assignedTruckId != null)
+                      TextButton.icon(
+                        icon: const Icon(Icons.my_location),
+                        label: const Text('Start or resume GPS sharing'),
+                        onPressed: () async {
+                          final warning =
+                              await TruckLocationService.startSharing(
+                                accidentId: job.id,
+                                truckId: job.assignedTruckId!,
+                              );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(warning ?? 'GPS sharing started.'),
+                            ),
+                          );
+                        },
+                      ),
                     if (nextStatus != null && buttonLabel != null) ...[
                       const SizedBox(height: 16),
                       FilledButton(
@@ -228,14 +245,14 @@ class TruckJobDetailScreen extends ConsumerWidget {
                                       job.assignedTruckId != null) {
                                     final warn =
                                         await TruckLocationService.startSharing(
-                                      accidentId: job.id,
-                                      truckId: job.assignedTruckId!,
-                                    );
+                                          accidentId: job.id,
+                                          truckId: job.assignedTruckId!,
+                                        );
                                     if (warn != null && context.mounted) {
                                       ScaffoldMessenger.of(context)
                                           .showSnackBar(
-                                        SnackBar(content: Text(warn)),
-                                      );
+                                            SnackBar(content: Text(warn)),
+                                          );
                                     }
                                   } else {
                                     await TruckLocationService.stopSharing();

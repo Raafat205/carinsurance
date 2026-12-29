@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -13,6 +15,8 @@ class _TruckLocationTaskHandler extends TaskHandler {
   String? _accidentId;
   String? _truckId;
   Position? _lastSent;
+  DateTime? _lastSentAt;
+  bool _publishing = false;
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
@@ -21,7 +25,9 @@ class _TruckLocationTaskHandler extends TaskHandler {
     } catch (_) {
       // Already initialized in this isolate or missing config.
     }
-    _accidentId = await FlutterForegroundTask.getData<String>(key: 'accidentId');
+    _accidentId = await FlutterForegroundTask.getData<String>(
+      key: 'accidentId',
+    );
     _truckId = await FlutterForegroundTask.getData<String>(key: 'truckId');
     await _publishLocation();
   }
@@ -34,7 +40,8 @@ class _TruckLocationTaskHandler extends TaskHandler {
   Future<void> _publishLocation() async {
     final accidentId = _accidentId;
     final truckId = _truckId;
-    if (accidentId == null || truckId == null) return;
+    if (accidentId == null || truckId == null || _publishing) return;
+    _publishing = true;
 
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -58,22 +65,29 @@ class _TruckLocationTaskHandler extends TaskHandler {
           pos.latitude,
           pos.longitude,
         );
-        if (moved < 5) return;
+        final heartbeatDue =
+            _lastSentAt == null ||
+            DateTime.now().difference(_lastSentAt!) >=
+                const Duration(seconds: 30);
+        if (moved < 5 && !heartbeatDue) return;
       }
-      _lastSent = pos;
 
       await FirebaseFirestore.instance
           .collection('liveLocations')
           .doc(accidentId)
           .set({
-        'truckId': truckId,
-        'lat': pos.latitude,
-        'lng': pos.longitude,
-        'heading': pos.heading,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {
-      // Keep service alive; next tick retries.
+            'truckId': truckId,
+            'lat': pos.latitude,
+            'lng': pos.longitude,
+            'heading': pos.heading,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+      _lastSent = pos;
+      _lastSentAt = DateTime.now();
+    } catch (error) {
+      debugPrint('Truck location publishing failed: $error');
+    } finally {
+      _publishing = false;
     }
   }
 
@@ -110,6 +124,18 @@ class TruckLocationService {
     required String accidentId,
     required String truckId,
   }) async {
+    try {
+      return await _startSharing(accidentId: accidentId, truckId: truckId);
+    } catch (error) {
+      debugPrint('Could not start truck GPS sharing: $error');
+      return 'Could not start GPS sharing. Check location permissions and try again.';
+    }
+  }
+
+  static Future<String?> _startSharing({
+    required String accidentId,
+    required String truckId,
+  }) async {
     init();
 
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -130,15 +156,19 @@ class TruckLocationService {
     await FlutterForegroundTask.saveData(key: 'accidentId', value: accidentId);
     await FlutterForegroundTask.saveData(key: 'truckId', value: truckId);
 
+    final ServiceRequestResult result;
     if (await FlutterForegroundTask.isRunningService) {
-      await FlutterForegroundTask.restartService();
+      result = await FlutterForegroundTask.restartService();
     } else {
-      await FlutterForegroundTask.startService(
+      result = await FlutterForegroundTask.startService(
         serviceId: 4041,
         notificationTitle: 'Cairo Auto Shield — Active Tow',
         notificationText: 'Sharing live tow truck location...',
         callback: truckLocationTaskCallback,
       );
+    }
+    if (result is ServiceRequestFailure) {
+      return 'Could not start GPS sharing. Check location permissions and try again.';
     }
     return null;
   }

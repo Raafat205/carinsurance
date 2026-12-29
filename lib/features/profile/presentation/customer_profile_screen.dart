@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../auth/domain/app_user.dart';
@@ -23,142 +24,288 @@ class CustomerProfileScreen extends ConsumerStatefulWidget {
 
 class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _addressCtrl;
+  late final TextEditingController _address;
+  late String _savedAddress;
+  late bool _editing;
   bool _saving = false;
+  bool _changed = false;
 
   @override
   void initState() {
     super.initState();
-    _addressCtrl = TextEditingController(text: widget.user.address ?? '');
+    _savedAddress = widget.user.address?.trim() ?? '';
+    _address = TextEditingController(text: _savedAddress);
+    _editing = _savedAddress.isEmpty;
+  }
+
+  @override
+  void didUpdateWidget(covariant CustomerProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final address = widget.user.address?.trim() ?? '';
+    if (address != (oldWidget.user.address?.trim() ?? '') && !_editing) {
+      _savedAddress = address;
+      _address.text = address;
+      _editing = address.isEmpty;
+    }
   }
 
   @override
   void dispose() {
-    _addressCtrl.dispose();
+    _address.dispose();
     super.dispose();
   }
 
   Future<void> _saveAddress() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_saving || !_formKey.currentState!.validate()) return;
+    final address = _address.text.trim();
     setState(() => _saving = true);
     try {
       await FirebaseFirestore.instance
           .collection('users')
           .doc(widget.user.uid)
           .update({
-        'address': _addressCtrl.text.trim(),
-        'updatedAt': FieldValue.serverTimestamp(),
+            'address': address,
+            'updatedAt': FieldValue.serverTimestamp(),
+          })
+          .timeout(const Duration(seconds: 25));
+      if (!mounted) return;
+      setState(() {
+        _savedAddress = address;
+        _editing = false;
+        _changed = false;
       });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Profile address saved.')));
+    } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Address saved.')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(mapErrorToMessage(e))),
+        SnackBar(
+          content: Text('Could not save address. ${mapErrorToMessage(error)}'),
+        ),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final plan = AppConfig.findPlan(widget.user.planId);
+  Widget _section(
+    BuildContext context,
+    String title,
+    IconData icon,
+    List<Widget> children,
+  ) {
     final theme = Theme.of(context);
-
-    final content = SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.forceCompletion)
-              Card(
-                color: theme.colorScheme.primaryContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Text(
-                    'Welcome! Complete your profile by adding your home address to unlock accident reporting.',
-                    style: TextStyle(
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
+            Row(
+              children: [
+                Icon(icon, color: theme.colorScheme.primary),
+                const SizedBox(width: 10),
+                Text(
+                  title,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-              ),
+              ],
+            ),
             const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.user.name,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text('Insurance ID: ${widget.user.insuranceId ?? "-"}'),
-                    Text('Phone: ${widget.user.phone}'),
-                    if (plan != null)
-                      Text('Plan: ${plan.name} (EGP ${plan.priceEgp}/yr)'),
-                    if (widget.user.vehicle != null)
-                      Text(
-                        'Vehicle: ${widget.user.vehicle!.model} (${widget.user.vehicle!.year}) • ${widget.user.vehicle!.color} • ${widget.user.vehicle!.plate}',
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextFormField(
-                    controller: _addressCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Home Address',
-                      prefixIcon: Icon(Icons.home_outlined),
-                    ),
-                    validator: (v) => (v == null || v.trim().length < 5)
-                        ? 'Enter your full address'
-                        : null,
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: _saving ? null : _saveAddress,
-                    child: _saving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Save Address'),
-                  ),
-                ],
-              ),
-            ),
+            ...children,
           ],
         ),
       ),
     );
+  }
 
+  Widget _detail(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 100, child: Text(label)),
+        Expanded(
+          child: Text(
+            value.isEmpty ? 'Not provided' : value,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final user = widget.user;
+    final theme = Theme.of(context);
+    final plan = AppConfig.findPlan(user.planId);
+    final vehicle = user.vehicle;
+    final content = Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              color: theme.colorScheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 28,
+                      backgroundColor: theme.colorScheme.primary,
+                      child: Icon(
+                        Icons.person,
+                        size: 32,
+                        color: theme.colorScheme.onPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user.name,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            user.applicationStatus.label,
+                            style: TextStyle(
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (widget.forceCompletion)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'Add your home address to complete your profile.',
+                  style: theme.textTheme.bodyLarge,
+                ),
+              ),
+            _section(context, 'Personal details', Icons.badge_outlined, [
+              _detail('Name', user.name),
+              _detail('Email', user.email),
+              _detail('Phone', user.phone),
+            ]),
+            _section(context, 'Insurance', Icons.verified_user_outlined, [
+              _detail('Insurance ID', user.insuranceId ?? ''),
+              _detail(
+                'Plan',
+                plan == null ? '' : '${plan.name} · EGP ${plan.priceEgp}/year',
+              ),
+              _detail('Status', user.applicationStatus.label),
+            ]),
+            if (vehicle != null)
+              _section(context, 'Vehicle', Icons.directions_car_outlined, [
+                _detail('Model', vehicle.model),
+                _detail('Year', vehicle.year.toString()),
+                _detail('Plate', vehicle.plate),
+                _detail('Color', vehicle.color),
+                if (vehicle.photoUrls.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 84,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: vehicle.photoUrls.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) => ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(
+                          vehicle.photoUrls[i],
+                          width: 110,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) =>
+                              const Icon(Icons.broken_image_outlined),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ]),
+            _section(context, 'Home address', Icons.home_outlined, [
+              if (!_editing) ...[
+                Text(_savedAddress, style: theme.textTheme.bodyLarge),
+                const SizedBox(height: 8),
+                Text(
+                  'Address saved. Contact your insurance company to request a change.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ] else
+                Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextFormField(
+                        controller: _address,
+                        enabled: !_saving,
+                        maxLines: 2,
+                        maxLength: 500,
+                        decoration: const InputDecoration(
+                          labelText: 'Home address',
+                        ),
+                        onChanged: (value) => setState(
+                          () => _changed = value.trim() != _savedAddress,
+                        ),
+                        validator: (value) =>
+                            (value == null || value.trim().length < 5)
+                            ? 'Enter your full address'
+                            : null,
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: _saving || !_changed ? null : _saveAddress,
+                        child: _saving
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Text(
+                                widget.forceCompletion
+                                    ? 'Complete profile'
+                                    : 'Save address',
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+            ]),
+          ],
+        ),
+      ),
+    );
     if (!widget.forceCompletion) return content;
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Complete Your Profile'),
+        title: const Text('Complete your profile'),
         actions: [
           IconButton(
-            tooltip: 'Sign Out',
-            onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
+            tooltip: 'Sign out',
+            onPressed: () =>
+                ref.read(authControllerProvider.notifier).signOut(),
             icon: const Icon(Icons.logout),
           ),
         ],
