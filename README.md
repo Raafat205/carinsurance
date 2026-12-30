@@ -74,6 +74,23 @@ flutter run --dart-define=API_BASE_URL=https://YOUR_DEPLOYMENT.vercel.app
 
 The app bundles `.env.example` for public defaults. The `API_BASE_URL` Dart define overrides its URL at build time. Rebuild after changing the URL. Never place secrets in app configuration.
 
+### Optional Windows location for Android emulators
+
+Start a local Android emulator, turn on Android Location and grant the app precise location while in use. On Windows, enable Location services and allow desktop apps to use location. From the repository root, use a second terminal if Flutter is already running.
+
+```powershell
+.\scripts\sync-gps.cmd
+```
+
+This requests one Windows estimate and sends it to the emulator using Android SDK Platform-Tools. Other apps on that emulator may see it, and it can persist until replaced. Use a test device and avoid sharing a private location. The script does not log coordinates or start background tracking. It does not target physical phones.
+
+Open **Report Accident** and tap the GPS button. Check the pin before confirming, especially when restoring a draft. Windows estimates can be approximate. Run the command again to refresh, or set a test point in the emulator's Extended Controls under Location.
+
+- Use `.\scripts\sync-gps.cmd -Check` to verify emulator readiness without accessing your position.
+- With multiple emulators, specify one, for example `.\scripts\sync-gps.cmd -Serial emulator-5554`. Find its ID with `flutter devices`.
+- For a custom SDK path, set `ANDROID_HOME` or put `adb.exe` on PATH. If Windows cannot get a fresh fix, check privacy settings or use a manual point.
+- Run offline tests with `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\test-sync-gps.ps1`.
+
 ### Optional development seed
 
 The seed script creates or updates demo users and mechanic shops. It resets the seeded users' passwords and FCM token lists, so use a separate development Firebase project.
