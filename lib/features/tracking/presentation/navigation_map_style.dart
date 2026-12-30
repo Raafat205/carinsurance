@@ -70,7 +70,11 @@ class _NavigationMapLayerState extends State<NavigationMapLayer> {
       );
     }
     return MapigradeLayer(
-      style: StyleSource.url('asset://assets/maps/navigation.json'),
+      style: StyleSource.url(
+        Theme.of(context).brightness == Brightness.dark
+            ? 'asset://assets/maps/navigation_night.json'
+            : 'asset://assets/maps/navigation.json',
+      ),
       defaultUserAgent: 'CarInsurance/1.0 (com.carinsurance.demo)',
       onError: (_) => _error(generation),
       children: widget.children,
@@ -85,10 +89,13 @@ class NavigationMapAttribution extends StatelessWidget {
   Widget build(BuildContext context) => IgnorePointer(
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-      color: Colors.white,
-      child: const Text(
+      color: Theme.of(context).colorScheme.surface,
+      child: Text(
         '© OpenStreetMap · © OpenMapTiles · OpenFreeMap',
-        style: TextStyle(color: Colors.black87, fontSize: 10),
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.onSurface,
+          fontSize: 10,
+        ),
       ),
     ),
   );

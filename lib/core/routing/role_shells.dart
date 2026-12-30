@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../widgets/premium.dart';
 import '../../features/accidents/presentation/company_dashboard_screen.dart';
 import '../../features/accidents/presentation/customer_home_screen.dart';
 import '../../features/accidents/presentation/truck_dashboard_screen.dart';
@@ -15,9 +17,9 @@ class FirebaseSetupNoticeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Cairo Auto Shield')),
+      appBar: AppBar(title: const Brand()),
       body: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
@@ -61,7 +63,7 @@ class MissingProfileScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Profile Not Found')),
       body: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,

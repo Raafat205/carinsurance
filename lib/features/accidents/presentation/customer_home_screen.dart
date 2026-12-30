@@ -1,12 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/widgets/premium.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../../profile/presentation/customer_profile_screen.dart';
-import 'accident_detail_screen.dart';
+import '../domain/accident.dart';
+import 'claim_card.dart';
 import 'accident_providers.dart';
 import 'report_accident_screen.dart';
 
@@ -22,143 +24,145 @@ class CustomerHomeScreen extends ConsumerStatefulWidget {
 class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
   int _tabIndex = 0;
 
+  int filter = 0;
   @override
   Widget build(BuildContext context) {
-    final accidentsAsync = ref.watch(
-      customerAccidentsProvider(widget.user.uid),
+    final user = widget.user;
+    final provider = customerAccidentsProvider(user.uid);
+    final history = ref.watch(provider);
+    final type = Theme.of(context).textTheme;
+    final home = _tabIndex == 0;
+    final claims = history.value ?? const <Accident>[];
+    final shown = claims
+        .where(
+          (a) => home
+              ? !a.status.isTerminal
+              : filter == 0 || a.status.isTerminal == (filter == 2),
+        )
+        .take(home ? 1 : claims.length)
+        .toList();
+    final report = PrimaryAction(
+      'Report an accident',
+      icon: Icons.warning_amber_rounded,
+      onTap: () async {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ReportAccidentScreen(customerId: user.uid),
+          ),
+        );
+      },
     );
-
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          _tabIndex == 0
-              ? 'Cairo Auto Shield'
-              : _tabIndex == 1
-              ? 'Claim History'
-              : 'Profile',
-        ),
+        title: const Brand(),
         actions: [
-          IconButton(
-            tooltip: 'Sign Out',
-            onPressed: () =>
-                ref.read(authControllerProvider.notifier).signOut(),
-            icon: const Icon(Icons.logout),
-          ),
+          if (home)
+            IconButton(
+              tooltip: 'My profile',
+              onPressed: () => setState(() => _tabIndex = 2),
+              icon: const Icon(Icons.account_circle_outlined),
+            )
+          else
+            IconButton(
+              tooltip: 'Sign out',
+              onPressed: () =>
+                  ref.read(authControllerProvider.notifier).signOut(),
+              icon: const Icon(Icons.logout),
+            ),
         ],
       ),
-      body: _tabIndex == 2
-          ? CustomerProfileScreen(user: widget.user)
-          : accidentsAsync.when(
-              loading: () => const LoadingView(),
-              error: (e, _) => ErrorView(message: mapErrorToMessage(e)),
-              data: (accidents) {
-                if (_tabIndex == 1) {
-                  if (accidents.isEmpty) {
-                    return const EmptyView(
-                      icon: Icons.history,
-                      title: 'No accident reports yet',
-                    );
-                  }
-                  return ListView.separated(
-                    key: const PageStorageKey('customer-claim-history'),
-                    padding: const EdgeInsets.all(16),
-                    itemCount: accidents.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, i) {
-                      final a = accidents[i];
-                      return Card(
-                        child: ListTile(
-                          title: Text(
-                            a.description,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(a.incidentAt),
-                          trailing: Chip(label: Text(a.status.label)),
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => AccidentDetailScreen(
-                                accidentId: a.id,
-                                viewerRole: UserRole.customer,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                }
-
-                final activeClaim = accidents
-                    .where((a) => !a.status.isTerminal)
-                    .firstOrNull;
-                return SingleChildScrollView(
-                  key: const PageStorageKey('customer-home'),
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
+      body: SafeArea(
+        child: _tabIndex == 2
+            ? CustomerProfileScreen(user: user)
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: CustomScrollView(
+                    key: PageStorageKey(_tabIndex),
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                        sliver: SliverList.list(
+                          children: [
+                            if (home) ...[
                               Text(
-                                'Welcome, ${widget.user.name}',
-                                style: Theme.of(context).textTheme.titleLarge,
+                                user.name.trim().isEmpty
+                                    ? 'Welcome'
+                                    : 'Hi, ${user.name.trim().split(' ').first}',
+                                style: type.headlineSmall,
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Insurance ID: ${widget.user.insuranceId ?? "-"}',
+                              const SizedBox(height: 16),
+                              PolicyCard(user),
+                              const SizedBox(height: 16),
+                              report,
+                            ] else ...[
+                              Text('Claim history', style: type.headlineSmall),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  for (final entry in [
+                                    'All',
+                                    'Active',
+                                    'Closed',
+                                  ].indexed)
+                                    ChoiceChip(
+                                      label: Text(entry.$2),
+                                      selected: entry.$1 == filter,
+                                      onSelected: (_) =>
+                                          setState(() => filter = entry.$1),
+                                    ),
+                                ],
                               ),
-                              if (widget.user.vehicle != null)
-                                Text(
-                                  'Vehicle: ${widget.user.vehicle!.model} • ${widget.user.vehicle!.plate}',
-                                ),
                             ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton.icon(
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => ReportAccidentScreen(
-                              customerId: widget.user.uid,
-                            ),
-                          ),
-                        ),
-                        icon: const Icon(Icons.car_crash_outlined),
-                        label: const Text('Report an Accident'),
-                      ),
-                      if (activeClaim != null) ...[
-                        const SizedBox(height: 20),
-                        Card(
-                          child: ListTile(
-                            title: const Text('Active Claim'),
-                            subtitle: Text(
-                              '${activeClaim.status.label} • ${activeClaim.description}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => AccidentDetailScreen(
-                                  accidentId: activeClaim.id,
-                                  viewerRole: UserRole.customer,
+                            const SizedBox(height: 16),
+                            if (history.hasError)
+                              Card(
+                                child: ErrorView(
+                                  message: mapErrorToMessage(history.error!),
+                                  onRetry: () => ref.invalidate(provider),
+                                ),
+                              )
+                            else if (history.isLoading)
+                              Card(
+                                child: LoadingView(
+                                  message: 'Loading claims...',
+                                  onRetry: () => ref.invalidate(provider),
+                                ),
+                              )
+                            else if (shown.isEmpty)
+                              Card(
+                                child: EmptyView(
+                                  icon: Icons.assignment_outlined,
+                                  title: home
+                                      ? 'No active claims'
+                                      : filter == 0
+                                      ? 'No claims yet'
+                                      : 'No matching claims',
+                                  subtitle: 'Your reports will appear here.',
+                                  action: home ? null : report,
                                 ),
                               ),
-                            ),
-                          ),
+                            if (home && shown.isNotEmpty)
+                              Text('Active claim', style: type.titleLarge),
+                          ],
                         ),
-                      ],
+                      ),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                        sliver: SliverList.separated(
+                          itemCount: shown.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (_, i) =>
+                              ClaimCard(shown[i], role: UserRole.customer),
+                        ),
+                      ),
                     ],
                   ),
-                );
-              },
-            ),
+                ),
+              ),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => setState(() => _tabIndex = i),

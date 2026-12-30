@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../core/widgets/premium.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/routing/role_shells.dart';
 import '../../../core/widgets/state_views.dart';
@@ -20,11 +22,15 @@ class RoleGate extends ConsumerWidget {
 
     final authAsync = ref.watch(authStateProvider);
     return authAsync.when(
-      loading: () => const Scaffold(
-        body: LoadingView(message: 'Checking session...'),
+      loading: () => LaunchView(
+        message: 'Checking session...',
+        onRetry: () => ref.invalidate(authStateProvider),
       ),
       error: (err, _) => Scaffold(
-        body: ErrorView(message: mapErrorToMessage(err)),
+        body: ErrorView(
+          message: mapErrorToMessage(err),
+          onRetry: () => ref.invalidate(authStateProvider),
+        ),
       ),
       data: (firebaseUser) {
         if (firebaseUser == null) {
@@ -32,8 +38,9 @@ class RoleGate extends ConsumerWidget {
         }
         final userAsync = ref.watch(currentAppUserProvider);
         return userAsync.when(
-          loading: () => const Scaffold(
-            body: LoadingView(message: 'Loading your profile...'),
+          loading: () => LaunchView(
+            message: 'Loading your profile...',
+            onRetry: () => ref.invalidate(currentAppUserProvider),
           ),
           error: (err, _) => Scaffold(
             body: ErrorView(

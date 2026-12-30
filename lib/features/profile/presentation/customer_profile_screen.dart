@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/widgets/premium.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../auth/domain/app_user.dart';
@@ -97,28 +98,13 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
   ) {
     final theme = Theme.of(context);
     return Card(
-      margin: const EdgeInsets.only(bottom: 14),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: theme.colorScheme.primary),
-                const SizedBox(width: 10),
-                Text(
-                  title,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            ...children,
-          ],
-        ),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: ExpansionTile(
+        initiallyExpanded: widget.forceCompletion && title == 'Home address',
+        leading: Icon(icon, color: theme.colorScheme.primary),
+        title: Text(title, style: theme.textTheme.titleMedium),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: children,
       ),
     );
   }
@@ -151,48 +137,40 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Card(
-              color: theme.colorScheme.primaryContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 28,
-                      backgroundColor: theme.colorScheme.primary,
-                      child: Icon(
-                        Icons.person,
-                        size: 32,
-                        color: theme.colorScheme.onPrimary,
-                      ),
+            if (!widget.forceCompletion) ...[
+              Text('My profile', style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 28,
+                    child: Text(
+                      user.name
+                          .split(' ')
+                          .where((e) => e.isNotEmpty)
+                          .take(2)
+                          .map((e) => e.characters.first)
+                          .join()
+                          .toUpperCase(),
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            user.name,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.onPrimaryContainer,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            user.applicationStatus.label,
-                            style: TextStyle(
-                              color: theme.colorScheme.onPrimaryContainer,
-                            ),
-                          ),
-                        ],
-                      ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(user.name, style: theme.textTheme.titleLarge),
+                        Text(user.email),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 14),
+              const SizedBox(height: 18),
+            ] else
+              const Skyline(),
+            PolicyCard(user),
+            const SizedBox(height: 16),
             if (widget.forceCompletion)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -201,47 +179,51 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                   style: theme.textTheme.bodyLarge,
                 ),
               ),
-            _section(context, 'Personal details', Icons.badge_outlined, [
-              _detail('Name', user.name),
-              _detail('Email', user.email),
-              _detail('Phone', user.phone),
-            ]),
-            _section(context, 'Insurance', Icons.verified_user_outlined, [
-              _detail('Insurance ID', user.insuranceId ?? ''),
-              _detail(
-                'Plan',
-                plan == null ? '' : '${plan.name} · EGP ${plan.priceEgp}/year',
-              ),
-              _detail('Status', user.applicationStatus.label),
-            ]),
-            if (vehicle != null)
-              _section(context, 'Vehicle', Icons.directions_car_outlined, [
-                _detail('Model', vehicle.model),
-                _detail('Year', vehicle.year.toString()),
-                _detail('Plate', vehicle.plate),
-                _detail('Color', vehicle.color),
-                if (vehicle.photoUrls.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 84,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: vehicle.photoUrls.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (_, i) => ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.network(
-                          vehicle.photoUrls[i],
-                          width: 110,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) =>
-                              const Icon(Icons.broken_image_outlined),
+            if (!widget.forceCompletion) ...[
+              _section(context, 'Personal details', Icons.badge_outlined, [
+                _detail('Name', user.name),
+                _detail('Email', user.email),
+                _detail('Phone', user.phone),
+              ]),
+              _section(context, 'Insurance', Icons.verified_user_outlined, [
+                _detail('Insurance ID', user.insuranceId ?? ''),
+                _detail(
+                  'Plan',
+                  plan == null
+                      ? ''
+                      : '${plan.name} · EGP ${plan.priceEgp}/year',
+                ),
+                _detail('Status', user.applicationStatus.label),
+              ]),
+              if (vehicle != null)
+                _section(context, 'Vehicle', Icons.directions_car_outlined, [
+                  _detail('Model', vehicle.model),
+                  _detail('Year', vehicle.year.toString()),
+                  _detail('Plate', vehicle.plate),
+                  _detail('Color', vehicle.color),
+                  if (vehicle.photoUrls.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 84,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: vehicle.photoUrls.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (_, i) => ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(
+                            vehicle.photoUrls[i],
+                            width: 110,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) =>
+                                const Icon(Icons.broken_image_outlined),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ]),
+                  ],
+                ]),
+            ],
             _section(context, 'Home address', Icons.home_outlined, [
               if (!_editing) ...[
                 Text(_savedAddress, style: theme.textTheme.bodyLarge),
@@ -273,6 +255,10 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                             : null,
                       ),
                       const SizedBox(height: 12),
+                      const DetailLine(
+                        Icons.info_outline,
+                        'To change your address later, contact your insurer.',
+                      ),
                       FilledButton(
                         onPressed: _saving || !_changed ? null : _saveAddress,
                         child: _saving
@@ -293,6 +279,13 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                   ),
                 ),
             ]),
+            if (!widget.forceCompletion)
+              OutlinedButton.icon(
+                onPressed: () =>
+                    ref.read(authControllerProvider.notifier).signOut(),
+                icon: const Icon(Icons.logout),
+                label: const Text('Sign out'),
+              ),
           ],
         ),
       ),

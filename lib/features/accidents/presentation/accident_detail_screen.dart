@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/widgets/premium.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_user.dart';
@@ -31,15 +32,19 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
   String? _selectedShopId;
 
   Future<void> _decline(Accident accident) async {
-    final ctrl = TextEditingController();
+    var reasonText = '';
     final reason = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Decline Accident Claim'),
         content: TextField(
-          controller: ctrl,
+          onChanged: (value) => reasonText = value,
           maxLines: 3,
-          decoration: const InputDecoration(labelText: 'Reason (required)'),
+          decoration: const InputDecoration(
+            labelText: 'Reason',
+            helperText: 'At least 3 characters',
+          ),
         ),
         actions: [
           TextButton(
@@ -48,7 +53,7 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
           ),
           FilledButton(
             onPressed: () {
-              final text = ctrl.text.trim();
+              final text = reasonText.trim();
               if (text.length >= 3) Navigator.pop(ctx, text);
             },
             child: const Text('Decline'),
@@ -56,7 +61,7 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
         ],
       ),
     );
-    ctrl.dispose();
+
     if (reason == null || !mounted) return;
     await _moveStatus(accident.id, AccidentStatus.declined, reason: reason);
   }
@@ -66,6 +71,7 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
     AccidentStatus next, {
     String reason = '',
   }) async {
+    if (ref.read(accidentControllerProvider).isLoading) return;
     final ok = await ref
         .read(accidentControllerProvider.notifier)
         .updateStatus(accidentId: id, nextStatus: next, reason: reason);
@@ -90,10 +96,18 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Claim Details')),
+      appBar: AppBar(title: const Brand()),
       body: accAsync.when(
-        loading: () => const LoadingView(),
-        error: (e, _) => ErrorView(message: mapErrorToMessage(e)),
+        loading: () => LoadingView(
+          message: 'Loading claim...',
+          onRetry: () =>
+              ref.invalidate(accidentDetailProvider(widget.accidentId)),
+        ),
+        error: (e, _) => ErrorView(
+          message: mapErrorToMessage(e),
+          onRetry: () =>
+              ref.invalidate(accidentDetailProvider(widget.accidentId)),
+        ),
         data: (accident) {
           if (accident == null) {
             return const EmptyView(
@@ -110,52 +124,58 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              accident.customerName,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Chip(label: Text(accident.status.label)),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(accident.description),
-                        if (point != null)
-                          SelectableText(
-                            '${point.latitude}, ${point.longitude}',
-                          ),
-                        if (accident.location.address.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text('Location: ${accident.location.address}'),
-                        ],
-                        if (accident.declineReason?.isNotEmpty == true) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            'Decline reason: ${accident.declineReason}',
-                            style: TextStyle(color: theme.colorScheme.error),
-                          ),
-                        ],
-                        if (accident.assignedTruckName != null) ...[
-                          const SizedBox(height: 8),
-                          Text('Truck: ${accident.assignedTruckName}'),
-                        ],
-                        if (accident.mechanicShopName != null)
-                          Text('Mechanic: ${accident.mechanicShopName}'),
-                      ],
-                    ),
-                  ),
-                ),
+                StatusBadge(accident.status),
                 const SizedBox(height: 12),
+                Text(
+                  widget.viewerRole == UserRole.company &&
+                          accident.status == AccidentStatus.accepted
+                      ? 'Assign assistance'
+                      : accident.status == AccidentStatus.beingFixed ||
+                            accident.status == AccidentStatus.readyForPickup
+                      ? 'Repair progress'
+                      : 'Claim details',
+                  style: theme.textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 16),
+                Panel(
+                  children: [
+                    DetailLine(Icons.person_outline, accident.customerName),
+                    if (accident.insuranceId.isNotEmpty)
+                      DetailLine(Icons.badge_outlined, accident.insuranceId),
+                    DetailLine(
+                      Icons.description_outlined,
+                      accident.description,
+                    ),
+                    if (accident.incidentAt.isNotEmpty)
+                      DetailLine(
+                        Icons.calendar_today_outlined,
+                        displayTime(context, accident.incidentAt),
+                      ),
+                    if (accident.location.address.isNotEmpty)
+                      DetailLine(
+                        Icons.place_outlined,
+                        accident.location.address,
+                      ),
+                    if (point != null)
+                      SelectableText('${point.latitude}, ${point.longitude}'),
+                    if (accident.declineReason?.isNotEmpty == true)
+                      Text(
+                        'Decline reason: ${accident.declineReason}',
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    if (accident.assignedTruckName != null)
+                      DetailLine(
+                        Icons.local_shipping_outlined,
+                        accident.assignedTruckName!,
+                      ),
+                    if (accident.mechanicShopName != null)
+                      DetailLine(
+                        Icons.build_outlined,
+                        accident.mechanicShopName!,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
                 if (accident.status.isLiveTrackingStage)
                   LiveTrackingMap(accident: accident)
                 else if (point == null)
@@ -210,6 +230,9 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                         borderRadius: BorderRadius.circular(10),
                         child: Image.network(
                           accident.photoUrls[i],
+                          cacheWidth: 480,
+                          errorBuilder: (_, _, _) =>
+                              const Icon(Icons.broken_image_outlined),
                           width: 120,
                           height: 90,
                           fit: BoxFit.cover,
@@ -223,20 +246,60 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                   _buildCompanyActions(accident, loading),
                 ],
                 const SizedBox(height: 16),
-                Text(
-                  'Status Timeline',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ...accident.statusHistory.map(
-                  (h) => ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.check_circle_outline, size: 20),
-                    title: Text(h.status.label),
-                    subtitle: Text('${h.note} • ${h.at}'),
-                  ),
+                Panel(
+                  children: [
+                    Text('Claim timeline', style: theme.textTheme.titleLarge),
+                    const SizedBox(height: 12),
+                    if (accident.statusHistory.isEmpty)
+                      StatusBadge(accident.status),
+                    for (final (i, h) in accident.statusHistory.indexed)
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Column(
+                              children: [
+                                Icon(
+                                  i == accident.statusHistory.length - 1
+                                      ? Icons.radio_button_checked
+                                      : Icons.check_circle,
+                                  color: h.status == AccidentStatus.declined
+                                      ? theme.colorScheme.error
+                                      : theme.colorScheme.primary,
+                                ),
+                                if (i < accident.statusHistory.length - 1)
+                                  Expanded(
+                                    child: Container(
+                                      width: 2,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      h.status.label,
+                                      style: theme.textTheme.titleMedium,
+                                    ),
+                                    if (h.note.isNotEmpty) Text(h.note),
+                                    Text(
+                                      displayTime(context, h.at),
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -252,6 +315,10 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
         children: [
           Expanded(
             child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+                side: BorderSide(color: Theme.of(context).colorScheme.error),
+              ),
               onPressed: loading ? null : () => _decline(accident),
               child: const Text('Decline'),
             ),
@@ -270,14 +337,36 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
     }
 
     if (accident.status == AccidentStatus.accepted) {
-      final trucks = ref.watch(trucksProvider).value ?? const [];
-      final shops = ref.watch(mechanicShopsProvider).value ?? const [];
-      _selectedTruckId ??=
-          accident.assignedTruckId ??
-          (trucks.isNotEmpty ? trucks.first.uid : null);
-      _selectedShopId ??=
-          accident.mechanicShopId ?? (shops.isNotEmpty ? shops.first.id : null);
-
+      final truckState = ref.watch(trucksProvider);
+      final shopState = ref.watch(mechanicShopsProvider);
+      if (truckState.hasError || shopState.hasError) {
+        return ErrorView(
+          message: mapErrorToMessage(truckState.error ?? shopState.error!),
+          onRetry: () {
+            if (truckState.hasError) ref.invalidate(trucksProvider);
+            if (shopState.hasError) ref.invalidate(mechanicShopsProvider);
+          },
+        );
+      }
+      if (truckState.isLoading || shopState.isLoading) {
+        return LoadingView(
+          message: 'Loading assistance...',
+          onRetry: () {
+            if (truckState.isLoading) ref.invalidate(trucksProvider);
+            if (shopState.isLoading) ref.invalidate(mechanicShopsProvider);
+          },
+        );
+      }
+      final trucks = truckState.value ?? const [];
+      final shops = shopState.value ?? const [];
+      _selectedTruckId ??= accident.assignedTruckId;
+      _selectedShopId ??= accident.mechanicShopId;
+      if (!trucks.any((t) => t.uid == _selectedTruckId)) {
+        _selectedTruckId = trucks.firstOrNull?.uid;
+      }
+      if (!shops.any((shop) => shop.id == _selectedShopId)) {
+        _selectedShopId = shops.firstOrNull?.id;
+      }
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -289,9 +378,24 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
+              if (trucks.isEmpty || shops.isEmpty)
+                ErrorView(
+                  message: trucks.isEmpty
+                      ? 'No tow trucks available.'
+                      : 'No mechanic shops available.',
+                  onRetry: () {
+                    if (trucks.isEmpty) ref.invalidate(trucksProvider);
+                    if (shops.isEmpty) ref.invalidate(mechanicShopsProvider);
+                  },
+                ),
               DropdownButtonFormField<String>(
+                key: ValueKey("truck-$_selectedTruckId"),
+                isExpanded: true,
                 initialValue: _selectedTruckId,
-                decoration: const InputDecoration(labelText: 'Tow Truck'),
+                decoration: const InputDecoration(
+                  labelText: 'Tow truck',
+                  prefixIcon: Icon(Icons.local_shipping_outlined),
+                ),
                 items: trucks
                     .map(
                       (t) =>
@@ -302,8 +406,13 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
+                key: ValueKey("shop-$_selectedShopId"),
+                isExpanded: true,
                 initialValue: _selectedShopId,
-                decoration: const InputDecoration(labelText: 'Mechanic Shop'),
+                decoration: const InputDecoration(
+                  labelText: 'Mechanic shop',
+                  prefixIcon: Icon(Icons.build_outlined),
+                ),
                 items: shops
                     .map(
                       (s) => DropdownMenuItem(value: s.id, child: Text(s.name)),
@@ -319,6 +428,9 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                         _selectedShopId == null
                     ? null
                     : () async {
+                        if (ref.read(accidentControllerProvider).isLoading) {
+                          return;
+                        }
                         final ok = await ref
                             .read(accidentControllerProvider.notifier)
                             .assignTruckAndMechanic(
@@ -326,6 +438,18 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                               truckId: _selectedTruckId!,
                               mechanicShopId: _selectedShopId!,
                             );
+                        if (!ok && mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                mapErrorToMessage(
+                                  ref.read(accidentControllerProvider).error ??
+                                      'Assignment failed',
+                                ),
+                              ),
+                            ),
+                          );
+                        }
                         if (ok && mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(

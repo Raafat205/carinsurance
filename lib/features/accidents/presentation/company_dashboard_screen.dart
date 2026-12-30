@@ -1,12 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../core/widgets/premium.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../application/presentation/company_applications_screen.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../domain/accident.dart';
-import 'accident_detail_screen.dart';
+import 'claim_card.dart';
 import 'accident_providers.dart';
 
 class CompanyDashboardScreen extends ConsumerStatefulWidget {
@@ -30,108 +32,190 @@ class _CompanyDashboardScreenState
     final accidentsAsync = ref.watch(allAccidentsProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _tabIndex == 0
-              ? 'Incoming & Active Claims'
-              : _tabIndex == 1
-                  ? 'Applications'
-                  : 'All Orders',
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Sign Out',
-            onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
-      body: _tabIndex == 1
-          ? const CompanyApplicationsScreen()
-          : accidentsAsync.when(
-              loading: () => const LoadingView(),
-              error: (e, _) => ErrorView(message: mapErrorToMessage(e)),
-              data: (accidents) {
-                if (_tabIndex == 0) {
-                  final active = accidents.where((a) => !a.status.isTerminal).toList();
-                  if (active.isEmpty) {
-                    return const EmptyView(
-                      icon: Icons.check_circle_outline,
-                      title: 'No active accident claims',
-                    );
-                  }
-                  return _buildAccidentList(active);
-                }
-
-                final filtered = accidents.where((a) {
-                  if (_statusFilter != null && a.status != _statusFilter) {
-                    return false;
-                  }
-                  if (_search.isNotEmpty) {
-                    final q = _search.toLowerCase();
-                    return a.customerName.toLowerCase().contains(q) ||
-                        a.insuranceId.toLowerCase().contains(q) ||
-                        a.description.toLowerCase().contains(q);
-                  }
-                  return true;
-                }).toList();
-
-                return Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                      child: TextField(
-                        decoration: const InputDecoration(
-                          labelText: 'Search by customer, ID, or description',
-                          prefixIcon: Icon(Icons.search),
+      appBar: _tabIndex != 1 && !accidentsAsync.hasValue
+          ? AppBar(
+              title: const Brand(),
+              actions: [
+                IconButton(
+                  tooltip: 'Sign out',
+                  onPressed: () =>
+                      ref.read(authControllerProvider.notifier).signOut(),
+                  icon: const Icon(Icons.logout),
+                ),
+              ],
+            )
+          : null,
+      body: SafeArea(
+        child: _tabIndex == 1
+            ? Column(
+                children: [
+                  Skyline(trailing: _logout()),
+                  const Expanded(child: CompanyApplicationsScreen()),
+                ],
+              )
+            : accidentsAsync.when(
+                loading: () => LoadingView(
+                  message: 'Loading claims...',
+                  onRetry: () => ref.invalidate(allAccidentsProvider),
+                ),
+                error: (e, _) => ErrorView(
+                  message: mapErrorToMessage(e),
+                  onRetry: () => ref.invalidate(allAccidentsProvider),
+                ),
+                data: (accidents) {
+                  final incoming = _tabIndex == 0;
+                  final pool = accidents
+                      .where((a) => !incoming || !a.status.isTerminal)
+                      .toList();
+                  final filtered = pool.where((a) {
+                    final query = _search.toLowerCase();
+                    return (_statusFilter == null ||
+                            a.status == _statusFilter) &&
+                        [
+                          a.customerName,
+                          a.insuranceId,
+                          a.description,
+                        ].any((v) => v.toLowerCase().contains(query));
+                  }).toList();
+                  final fresh = pool
+                      .where((a) => a.status == AccidentStatus.submitted)
+                      .length;
+                  final ready = pool
+                      .where((a) => a.status == AccidentStatus.readyForPickup)
+                      .length;
+                  return CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: Skyline(
+                          title: incoming ? 'Claims dashboard' : 'All orders',
+                          trailing: _logout(),
                         ),
-                        onChanged: (v) => setState(() => _search = v.trim()),
                       ),
-                    ),
-                    SizedBox(
-                      height: 44,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: FilterChip(
-                              label: const Text('All'),
-                              selected: _statusFilter == null,
-                              onSelected: (_) =>
-                                  setState(() => _statusFilter = null),
-                            ),
-                          ),
-                          ...AccidentStatus.values.map(
-                            (s) => Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: FilterChip(
-                                label: Text(s.label),
-                                selected: _statusFilter == s,
-                                onSelected: (_) =>
-                                    setState(() => _statusFilter = s),
+                      SliverPadding(
+                        padding: const EdgeInsets.all(20),
+                        sliver: SliverList.list(
+                          children: [
+                            if (incoming) ...[
+                              Row(
+                                children: [
+                                  for (final item in [
+                                    ('New', fresh, Icons.inbox_outlined),
+                                    (
+                                      'Active',
+                                      pool.length - fresh - ready,
+                                      Icons.sync,
+                                    ),
+                                    ('Ready', ready, Icons.task_alt),
+                                  ])
+                                    Expanded(
+                                      child: Card(
+                                        margin: const EdgeInsets.symmetric(
+                                          horizontal: 3,
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 12,
+                                          ),
+                                          child: Column(
+                                            children: [
+                                              Icon(
+                                                item.$3,
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .primary,
+                                              ),
+                                              Text(
+                                                item.$1,
+                                                textAlign: TextAlign.center,
+                                              ),
+                                              Text(
+                                                '${item.$2}',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleLarge,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
+                              const SizedBox(height: 16),
+                            ],
+                            TextFormField(
+                              key: ValueKey(_tabIndex),
+                              initialValue: _search,
+                              decoration: const InputDecoration(
+                                labelText: 'Search claims',
+                                prefixIcon: Icon(Icons.search),
+                              ),
+                              onChanged: (value) =>
+                                  setState(() => _search = value.trim()),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 12),
+                            if (!incoming)
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    for (final status in <AccidentStatus?>[
+                                      null,
+                                      ...AccidentStatus.values,
+                                    ])
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 8,
+                                        ),
+                                        child: ChoiceChip(
+                                          label: Text(status?.label ?? 'All'),
+                                          selected: _statusFilter == status,
+                                          onSelected: (_) => setState(
+                                            () => _statusFilter = status,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              )
+                            else
+                              Text(
+                                'Incoming claims',
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                            if (filtered.isEmpty)
+                              EmptyView(
+                                icon: Icons.search_off,
+                                title: incoming && _search.isEmpty
+                                    ? 'No active accident claims'
+                                    : 'No matching orders',
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: filtered.isEmpty
-                          ? const EmptyView(
-                              icon: Icons.search_off,
-                              title: 'No matching orders',
-                            )
-                          : _buildAccidentList(filtered),
-                    ),
-                  ],
-                );
-              },
-            ),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                        sliver: SliverList.separated(
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (_, i) =>
+                              ClaimCard(filtered[i], role: UserRole.company),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
-        onDestinationSelected: (i) => setState(() => _tabIndex = i),
+        onDestinationSelected: (i) => setState(() {
+          if (i == _tabIndex) return;
+          _tabIndex = i;
+          _statusFilter = null;
+          _search = "";
+        }),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.car_crash_outlined),
@@ -150,33 +234,9 @@ class _CompanyDashboardScreenState
     );
   }
 
-  Widget _buildAccidentList(List<Accident> list) {
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: list.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, i) {
-        final a = list[i];
-        return Card(
-          child: ListTile(
-            title: Text(a.customerName),
-            subtitle: Text(
-              '${a.insuranceId} • ${a.description}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: Chip(label: Text(a.status.label)),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => AccidentDetailScreen(
-                  accidentId: a.id,
-                  viewerRole: UserRole.company,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
+  Widget _logout() => IconButton(
+    tooltip: 'Sign out',
+    onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
+    icon: const Icon(Icons.logout, color: Colors.white),
+  );
 }

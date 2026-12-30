@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/widgets/premium.dart';
 import '../../../core/errors/app_exception.dart';
 import '../data/report_location.dart';
 import 'location_picker.dart';
@@ -165,7 +166,10 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (ref.read(accidentControllerProvider).isLoading ||
+        !_formKey.currentState!.validate()) {
+      return;
+    }
     final selected = _location.submission;
     if (selected == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -217,129 +221,128 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
                 absorbing: isLoading,
                 child: SafeArea(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: _expanded ? double.infinity : 560,
-                      ),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            LocationPicker(
-                              model: _location,
-                              expanded: _expanded,
-                              expand: () =>
-                                  setState(() => _expanded = !_expanded),
-                            ),
-                            if (!_expanded) ...[
-                              const SizedBox(height: 16),
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: const Icon(Icons.access_time),
-                                title: const Text('Incident Date & Time'),
-                                subtitle: Text(
-                                  '${_incidentAt.year}-${_incidentAt.month.toString().padLeft(2, '0')}-${_incidentAt.day.toString().padLeft(2, '0')} '
-                                  '${_incidentAt.hour.toString().padLeft(2, '0')}:${_incidentAt.minute.toString().padLeft(2, '0')}',
+                    padding: const EdgeInsets.all(20),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: _expanded ? double.infinity : 560,
+                        ),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (!_expanded) ...[
+                                const Brand(),
+                                const SizedBox(height: 18),
+                                Text(
+                                  'Accident location',
+                                  style: theme.textTheme.titleLarge,
                                 ),
-                                trailing: TextButton(
-                                  onPressed: () async {
-                                    final date = await showDatePicker(
-                                      context: context,
-                                      initialDate: _incidentAt,
-                                      firstDate: DateTime(2020),
-                                      lastDate: DateTime.now().add(
-                                        const Duration(days: 1),
+                                const SizedBox(height: 12),
+                              ],
+                              LocationPicker(
+                                key: const ValueKey('picker'),
+                                model: _location,
+                                expanded: _expanded,
+                                expand: () =>
+                                    setState(() => _expanded = !_expanded),
+                              ),
+                              if (!_expanded) ...[
+                                const SizedBox(height: 16),
+                                Card(
+                                  child: ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+
+                                    title: const Text('Incident date and time'),
+                                    subtitle: Text(
+                                      displayTime(
+                                        context,
+                                        _incidentAt.toIso8601String(),
                                       ),
-                                    );
-                                    if (date == null || !context.mounted) {
-                                      return;
-                                    }
-                                    final time = await showTimePicker(
-                                      context: context,
-                                      initialTime: TimeOfDay.fromDateTime(
-                                        _incidentAt,
-                                      ),
-                                    );
-                                    if (!mounted || time == null) return;
-                                    setState(() {
-                                      _incidentAt = DateTime(
-                                        date.year,
-                                        date.month,
-                                        date.day,
-                                        time.hour,
-                                        time.minute,
-                                      );
-                                    });
-                                    _scheduleDraftSave();
-                                  },
-                                  child: const Text('Change'),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              TextFormField(
-                                controller: _descCtrl,
-                                maxLines: 4,
-                                decoration: const InputDecoration(
-                                  labelText: 'What happened?',
-                                  hintText:
-                                      'Describe the accident and damage...',
-                                ),
-                                validator: (v) =>
-                                    (v == null || v.trim().length < 5)
-                                    ? 'Please describe the accident'
-                                    : null,
-                              ),
-                              const SizedBox(height: 14),
-                              OutlinedButton.icon(
-                                onPressed: _photos.length >= 4
-                                    ? null
-                                    : _pickPhotos,
-                                icon: const Icon(Icons.add_a_photo_outlined),
-                                label: Text(
-                                  'Accident Photos (${_photos.length}/4)',
-                                ),
-                              ),
-                              if (_photos.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  children: List.generate(_photos.length, (i) {
-                                    return Chip(
-                                      label: Text('Photo ${i + 1}'),
-                                      onDeleted: () {
-                                        setState(() => _photos.removeAt(i));
+                                    ),
+                                    trailing: IconButton(
+                                      tooltip: 'Change incident time',
+                                      onPressed: () async {
+                                        final date = await showDatePicker(
+                                          context: context,
+                                          initialDate: _incidentAt,
+                                          firstDate: DateTime(2020),
+                                          lastDate: DateTime.now().add(
+                                            const Duration(days: 1),
+                                          ),
+                                        );
+                                        if (date == null || !context.mounted) {
+                                          return;
+                                        }
+                                        final time = await showTimePicker(
+                                          context: context,
+                                          initialTime: TimeOfDay.fromDateTime(
+                                            _incidentAt,
+                                          ),
+                                        );
+                                        if (!mounted || time == null) return;
+                                        setState(() {
+                                          _incidentAt = DateTime(
+                                            date.year,
+                                            date.month,
+                                            date.day,
+                                            time.hour,
+                                            time.minute,
+                                          );
+                                        });
                                         _scheduleDraftSave();
                                       },
-                                    );
-                                  }),
-                                ),
-                              ],
-                              if (state.hasError) ...[
-                                const SizedBox(height: 12),
-                                Text(
-                                  mapErrorToMessage(state.error!),
-                                  style: TextStyle(
-                                    color: theme.colorScheme.error,
+                                      icon: const Icon(
+                                        Icons.edit_calendar_outlined,
+                                      ),
+                                    ),
                                   ),
                                 ),
+                                const SizedBox(height: 8),
+                                TextFormField(
+                                  controller: _descCtrl,
+                                  maxLines: 4,
+                                  decoration: const InputDecoration(
+                                    labelText: 'What happened?',
+                                    hintText:
+                                        'Describe the accident and damage...',
+                                  ),
+                                  validator: (v) =>
+                                      (v == null || v.trim().length < 5)
+                                      ? 'Please describe the accident'
+                                      : null,
+                                ),
+                                const SizedBox(height: 14),
+                                PhotoPicker(
+                                  title: 'Accident photos',
+                                  photos: _photos,
+                                  add: _pickPhotos,
+                                  remove: (i) {
+                                    setState(() => _photos.removeAt(i));
+                                    _scheduleDraftSave();
+                                  },
+                                ),
+                                if (state.hasError) ...[
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    mapErrorToMessage(state.error!),
+                                    style: TextStyle(
+                                      color: theme.colorScheme.error,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 20),
+                                PrimaryAction(
+                                  'Submit accident report',
+                                  busy: isLoading,
+                                  onTap: _submit,
+                                ),
                               ],
-                              const SizedBox(height: 20),
-                              FilledButton(
-                                onPressed: isLoading ? null : _submit,
-                                child: isLoading
-                                    ? const SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Text('Submit Accident Report'),
-                              ),
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),

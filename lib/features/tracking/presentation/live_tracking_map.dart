@@ -9,6 +9,8 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/widgets/premium.dart';
+import '../../../core/widgets/state_views.dart';
 import '../../accidents/domain/accident.dart';
 
 import '../../accidents/presentation/accident_providers.dart';
@@ -321,17 +323,65 @@ class _TrackingMapViewState extends State<_TrackingMapView>
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Live truck tracking')),
+          appBar: AppBar(title: const Text('Live tracking')),
           body: Consumer(
             builder: (context, ref, _) {
               final current = ref.watch(accidentDetailProvider(id));
               return current.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, _) =>
-                    const Center(child: Text('Tracking unavailable')),
+                loading: () => LoadingView(
+                  message: 'Loading tracking...',
+                  onRetry: () => ref.invalidate(accidentDetailProvider(id)),
+                ),
+                error: (_, _) => ErrorView(
+                  message: 'Tracking unavailable',
+                  onRetry: () => ref.invalidate(accidentDetailProvider(id)),
+                ),
                 data: (job) => job == null || !job.status.isLiveTrackingStage
                     ? const Center(child: Text('Tracking ended'))
-                    : LiveTrackingMap(accident: job, expanded: true),
+                    : SafeArea(
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: LiveTrackingMap(
+                                accident: job,
+                                expanded: true,
+                              ),
+                            ),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight:
+                                    MediaQuery.sizeOf(context).height * .32,
+                              ),
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  children: [
+                                    StatusBadge(job.status),
+                                    const SizedBox(height: 8),
+                                    if (job.status == AccidentStatus.toMechanic)
+                                      DetailLine(
+                                        Icons.build_outlined,
+                                        job.mechanicShopName ?? 'Mechanic shop',
+                                      )
+                                    else
+                                      DetailLine(
+                                        Icons.place_outlined,
+                                        job.location.address.isEmpty
+                                            ? 'Accident pickup'
+                                            : job.location.address,
+                                      ),
+                                    if (job.assignedTruckName != null)
+                                      DetailLine(
+                                        Icons.local_shipping_outlined,
+                                        job.assignedTruckName!,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
               );
             },
           ),
@@ -440,7 +490,9 @@ class _TrackingMapViewState extends State<_TrackingMapView>
                         Polyline(
                           points: _route!.points,
                           strokeWidth: 5,
-                          color: NavigationMapStyle.routeBlue,
+                          color: theme.brightness == Brightness.dark
+                              ? theme.colorScheme.primary
+                              : NavigationMapStyle.routeBlue,
                         ),
                       ],
                     ),
@@ -517,7 +569,20 @@ class _TrackingMapViewState extends State<_TrackingMapView>
                     horizontal: 12,
                     vertical: 8,
                   ),
-                  child: Text(status, style: theme.textTheme.labelLarge),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      status,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color:
+                            _failed ||
+                                stale && _truck != null ||
+                                _locationError != null
+                            ? theme.colorScheme.error
+                            : theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -525,53 +590,56 @@ class _TrackingMapViewState extends State<_TrackingMapView>
           Positioned(
             right: 10,
             top: 10,
-            child: Material(
-              color: theme.colorScheme.surface,
-              elevation: 2,
-              borderRadius: BorderRadius.circular(12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Zoom in',
-                    onPressed: () => _zoom(1),
-                    icon: const Icon(Icons.add),
-                  ),
-                  IconButton(
-                    tooltip: 'Zoom out',
-                    onPressed: () => _zoom(-1),
-                    icon: const Icon(Icons.remove),
-                  ),
-                  IconButton(
-                    tooltip: 'Show journey',
-                    onPressed: () {
-                      setState(() => _follow = true);
-                      _fitJourney();
-                    },
-                    icon: Icon(_follow ? Icons.my_location : Icons.gps_fixed),
-                  ),
-                  if (!widget.expanded)
+            bottom: 28,
+            child: SingleChildScrollView(
+              child: Material(
+                color: theme.colorScheme.surface,
+                elevation: 2,
+                borderRadius: BorderRadius.circular(12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     IconButton(
-                      tooltip: 'Expand map',
-                      onPressed: _expand,
-                      icon: const Icon(Icons.fullscreen),
+                      tooltip: 'Zoom in',
+                      onPressed: () => _zoom(1),
+                      icon: const Icon(Icons.add),
                     ),
-                  if (_failed && _truck != null && !_stale)
                     IconButton(
-                      tooltip: 'Retry route',
+                      tooltip: 'Zoom out',
+                      onPressed: () => _zoom(-1),
+                      icon: const Icon(Icons.remove),
+                    ),
+                    IconButton(
+                      tooltip: 'Show journey',
                       onPressed: () {
-                        _lastRouteFetch = null;
-                        _updateRoute(_truck!);
+                        setState(() => _follow = true);
+                        _fitJourney();
                       },
-                      icon: const Icon(Icons.route),
+                      icon: Icon(_follow ? Icons.my_location : Icons.gps_fixed),
                     ),
-                  if (_locationError != null)
-                    IconButton(
-                      tooltip: 'Retry GPS',
-                      onPressed: _subscribe,
-                      icon: const Icon(Icons.refresh),
-                    ),
-                ],
+                    if (!widget.expanded)
+                      IconButton(
+                        tooltip: 'Expand map',
+                        onPressed: _expand,
+                        icon: const Icon(Icons.fullscreen),
+                      ),
+                    if (_failed && _truck != null && !_stale)
+                      IconButton(
+                        tooltip: 'Retry route',
+                        onPressed: () {
+                          _lastRouteFetch = null;
+                          _updateRoute(_truck!);
+                        },
+                        icon: const Icon(Icons.route),
+                      ),
+                    if (_locationError != null)
+                      IconButton(
+                        tooltip: 'Retry GPS',
+                        onPressed: _subscribe,
+                        icon: const Icon(Icons.refresh),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

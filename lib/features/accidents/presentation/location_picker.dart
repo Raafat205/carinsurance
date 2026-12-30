@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+
+import '../../../core/widgets/premium.dart';
+
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -325,31 +328,46 @@ class _LocationPickerState extends State<LocationPicker>
                     PinSource.draft => 'Restored draft location',
                     PinSource.gps => 'Selected GPS location',
                     _ => 'Accident location',
-                  }, style: theme.textTheme.titleSmall),
+                  }, style: theme.textTheme.titleMedium),
                   if (model.resolving) const Text('Looking up address...'),
-                  if (model.address.isNotEmpty) Text(model.address),
+                  if (model.address.isNotEmpty)
+                    DetailLine(Icons.place_outlined, model.address),
                   Text(coordinates(p), style: theme.textTheme.bodyMedium),
                   const SizedBox(height: 8),
-                  FilledButton.tonalIcon(
-                    onPressed: model.confirmed
-                        ? null
-                        : () {
-                            camera.stop();
-                            map.move(p, map.camera.zoom);
-                            model.confirm();
-                            if (widget.expanded) widget.expand();
-                          },
-                    icon: Icon(
-                      model.confirmed
-                          ? Icons.check_circle
-                          : Icons.place_outlined,
+                  if (model.confirmed)
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.check_circle,
+                              color: theme.colorScheme.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            const Flexible(child: Text('Location confirmed')),
+                          ],
+                        ),
+                        if (!widget.expanded)
+                          TextButton(
+                            onPressed: widget.expand,
+                            child: const Text('Edit'),
+                          ),
+                      ],
+                    )
+                  else
+                    FilledButton.icon(
+                      onPressed: () {
+                        camera.stop();
+                        map.move(p, map.camera.zoom);
+                        model.confirm();
+                        if (widget.expanded) widget.expand();
+                      },
+                      icon: const Icon(Icons.place_outlined),
+                      label: const Text('Confirm Location'),
                     ),
-                    label: Text(
-                      model.confirmed
-                          ? 'Location confirmed'
-                          : 'Confirm Location',
-                    ),
-                  ),
                 ],
               ),
             ),
