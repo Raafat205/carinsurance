@@ -43,7 +43,7 @@ export default async function handler(req, res) {
     if (!incidentAt || Number.isNaN(Date.parse(incidentAt))) {
       return sendJson(res, 400, { error: 'Valid incident date and time are required.' });
     }
-    if (Date.parse(incidentAt) > Date.now() + 5 * 60 * 1000) {
+    if (Date.parse(incidentAt) > Date.now()) {
       return sendJson(res, 400, { error: 'Incident time cannot be in the future.' });
     }
     if (!validPoint(lat, lng)) {

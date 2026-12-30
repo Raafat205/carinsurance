@@ -106,7 +106,7 @@ class _TruckDashboardScreenState extends ConsumerState<TruckDashboardScreen> {
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                           const SizedBox(height: 8),
-                          StatusBadge(job.status),
+                          StatusBadge(job.displayStatus),
                           if (job.location.address.isNotEmpty)
                             DetailLine(
                               Icons.place_outlined,
@@ -184,7 +184,8 @@ class TruckJobDetailScreen extends ConsumerWidget {
 
           AccidentStatus? nextStatus;
           String? buttonLabel;
-          if (job.status == AccidentStatus.accepted) {
+          if (job.status == AccidentStatus.accepted ||
+              job.status == AccidentStatus.assigned) {
             nextStatus = AccidentStatus.truckOnWay;
             buttonLabel = 'Start Driving to Accident';
           } else if (job.status == AccidentStatus.truckOnWay) {
@@ -222,7 +223,7 @@ class TruckJobDetailScreen extends ConsumerWidget {
                               style: Theme.of(context).textTheme.titleLarge,
                             ),
                             const SizedBox(height: 10),
-                            StatusBadge(job.status),
+                            StatusBadge(job.displayStatus),
                             if (job.location.address.isNotEmpty)
                               DetailLine(
                                 Icons.place_outlined,

@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/widgets/premium.dart';
+import '../../../core/widgets/reason_dialog.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_user.dart';
@@ -30,36 +31,14 @@ class AccidentDetailScreen extends ConsumerStatefulWidget {
 class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
   String? _selectedTruckId;
   String? _selectedShopId;
+  bool _editingAssignment = false;
 
   Future<void> _decline(Accident accident) async {
-    var reasonText = '';
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: const Text('Decline Accident Claim'),
-        content: TextField(
-          onChanged: (value) => reasonText = value,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Reason',
-            helperText: 'At least 3 characters',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final text = reasonText.trim();
-              if (text.length >= 3) Navigator.pop(ctx, text);
-            },
-            child: const Text('Decline'),
-          ),
-        ],
-      ),
+    final reason = await showReasonDialog(
+      context,
+      title: 'Decline Accident Claim',
+      action: 'Decline',
+      label: 'Decline reason',
     );
 
     if (reason == null || !mounted) return;
@@ -124,11 +103,12 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                StatusBadge(accident.status),
+                StatusBadge(accident.displayStatus),
                 const SizedBox(height: 12),
                 Text(
                   widget.viewerRole == UserRole.company &&
-                          accident.status == AccidentStatus.accepted
+                          (accident.status == AccidentStatus.accepted ||
+                              accident.status == AccidentStatus.assigned)
                       ? 'Assign assistance'
                       : accident.status == AccidentStatus.beingFixed ||
                             accident.status == AccidentStatus.readyForPickup
@@ -336,7 +316,44 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
       );
     }
 
-    if (accident.status == AccidentStatus.accepted) {
+    if (accident.displayStatus == AccidentStatus.assigned &&
+        !_editingAssignment) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Assistance assigned',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              if (accident.assignedTruckName != null)
+                DetailLine(
+                  Icons.local_shipping_outlined,
+                  accident.assignedTruckName!,
+                ),
+              if (accident.mechanicShopName != null)
+                DetailLine(Icons.build_outlined, accident.mechanicShopName!),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: loading
+                    ? null
+                    : () => setState(() {
+                        _selectedTruckId = accident.assignedTruckId;
+                        _selectedShopId = accident.mechanicShopId;
+                        _editingAssignment = true;
+                      }),
+                child: const Text('Edit assignment'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (accident.status == AccidentStatus.accepted ||
+        accident.status == AccidentStatus.assigned) {
       final truckState = ref.watch(trucksProvider);
       final shopState = ref.watch(mechanicShopsProvider);
       if (truckState.hasError || shopState.hasError) {
@@ -467,6 +484,8 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                           );
                         }
                         if (ok && mounted) {
+                          setState(() => _editingAssignment = false);
+                          ref.invalidate(accidentDetailProvider(accident.id));
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('Truck and mechanic assigned.'),
@@ -474,8 +493,16 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                           );
                         }
                       },
-                child: const Text('Save Assignment'),
+                child: Text(loading ? 'Saving...' : 'Save Assignment'),
               ),
+              if (accident.displayStatus == AccidentStatus.assigned &&
+                  _editingAssignment)
+                TextButton(
+                  onPressed: loading
+                      ? null
+                      : () => setState(() => _editingAssignment = false),
+                  child: const Text('Cancel edit'),
+                ),
             ],
           ),
         ),

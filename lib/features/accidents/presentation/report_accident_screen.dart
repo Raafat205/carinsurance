@@ -238,6 +238,12 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
         !_formKey.currentState!.validate()) {
       return;
     }
+    if (_incidentAt.isAfter(DateTime.now())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Incident time cannot be in the future.')),
+      );
+      return;
+    }
     final selected = _location.submission;
     if (selected == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -371,15 +377,27 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
                                             _incidentAt,
                                           ),
                                         );
-                                        if (!mounted || time == null) return;
+                                        if (!mounted || !context.mounted || time == null) return;
+                                        final selected = DateTime(
+                                          date.year,
+                                          date.month,
+                                          date.day,
+                                          time.hour,
+                                          time.minute,
+                                        );
+                                        if (selected.isAfter(DateTime.now())) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'Incident time cannot be in the future.',
+                                                  ),
+                                                ),
+                                              );
+                                          return;
+                                        }
                                         setState(() {
-                                          _incidentAt = DateTime(
-                                            date.year,
-                                            date.month,
-                                            date.day,
-                                            time.hour,
-                                            time.minute,
-                                          );
+                                          _incidentAt = selected;
                                         });
                                         _scheduleDraftSave();
                                       },

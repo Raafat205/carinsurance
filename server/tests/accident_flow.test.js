@@ -5,7 +5,7 @@ import { isTruckActiveStatus, validateAccidentTransition } from '../lib/accident
 import { verifyPaymobHmac } from '../lib/paymob.js';
 
 test('the truck becomes available once the job is sent to the mechanic', () => {
-  for (const status of ['accepted', 'truck_on_way']) {
+  for (const status of ['accepted', 'assigned', 'truck_on_way']) {
     assert.equal(isTruckActiveStatus(status), true);
   }
   for (const status of ['to_mechanic', 'being_fixed', 'ready_for_pickup', 'completed']) {
@@ -34,6 +34,14 @@ test('the assigned driver can send the job to the mechanic but cannot advance re
 
 test('valid accident status transitions succeed in exact order', () => {
   const assigned = { assignedTruckId: 'truck-1', mechanicShopId: 'shop-1' };
+
+  assert.equal(validateAccidentTransition({
+    currentStatus: 'assigned',
+    nextStatus: 'truck_on_way',
+    actorRole: 'truck',
+    actorUid: 'truck-1',
+    accident: assigned,
+  }), true);
 
   assert.equal(
     validateAccidentTransition({

@@ -87,7 +87,8 @@ class _TrackingMapViewState extends State<_TrackingMapView>
   bool get _active =>
       widget.accident.status.isLiveTrackingStage ||
       (widget.deviceLocation &&
-          widget.accident.status == AccidentStatus.accepted);
+          (widget.accident.status == AccidentStatus.accepted ||
+              widget.accident.status == AccidentStatus.assigned));
   void _clear([String? message]) {
     _generation++;
     _expiry?.cancel();

@@ -17,7 +17,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    await verifyAuth(req, ['company']);
+    const { uid } = await verifyAuth(req, ['company']);
     const body = await readJsonBody(req);
     const accidentId = String(body.accidentId || '').trim();
     const truckId = String(body.truckId || '').trim();
@@ -36,9 +36,9 @@ export default async function handler(req, res) {
     ]);
 
     if (!accSnap.exists) return sendJson(res, 404, { error: 'Accident not found.' });
-    if (accSnap.data().status !== 'accepted') {
+    if (!['accepted', 'assigned'].includes(accSnap.data().status)) {
       return sendJson(res, 409, {
-        error: 'Accident must be in "accepted" status before assigning a truck.',
+        error: 'Accept the claim before assigning assistance.',
       });
     }
     if (!truckSnap.exists || truckSnap.data().role !== 'truck') {
@@ -59,7 +59,21 @@ export default async function handler(req, res) {
       return sendJson(res, 400, { error: 'The mechanic shop needs valid GPS coordinates.' });
     }
 
+    const accident = accSnap.data();
+    const history = Array.isArray(accident.statusHistory) ? [...accident.statusHistory] : [];
+    if (accident.status !== 'assigned') {
+      history.push({
+        status: 'assigned',
+        byUid: uid,
+        byRole: 'company',
+        note: 'Tow truck and mechanic assigned',
+        at: new Date().toISOString(),
+      });
+    }
+
     await accSnap.ref.update({
+      status: 'assigned',
+      statusHistory: history,
       assignedTruckId: truckId,
       assignedTruckName: truck.name || truck.email,
       mechanicShopId,
@@ -81,6 +95,7 @@ export default async function handler(req, res) {
     return sendJson(res, 200, {
       ok: true,
       accidentId,
+      status: 'assigned',
       assignedTruckId: truckId,
       mechanicShopId,
     });

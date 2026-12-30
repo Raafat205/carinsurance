@@ -211,6 +211,7 @@ class StatusBadge extends StatelessWidget {
     final (label, icon, color) = switch (status) {
       ApplicationStatus.active ||
       AccidentStatus.accepted ||
+      AccidentStatus.assigned ||
       AccidentStatus.completed ||
       AccidentStatus.readyForPickup => (
         status == ApplicationStatus.active
@@ -223,6 +224,11 @@ class StatusBadge extends StatelessWidget {
         status == ApplicationStatus.rejected ? 'Rejected' : 'Declined',
         Icons.cancel_outlined,
         c.error,
+      ),
+      AccidentStatus.submitted => (
+        'Pending review',
+        Icons.schedule,
+        night ? const Color(0xffffcc75) : const Color(0xff804900),
       ),
       ApplicationStatus.pending ||
       ApplicationStatus.approvedAwaitingPayment => (

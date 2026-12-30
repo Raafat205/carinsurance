@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/widgets/premium.dart';
+import '../../../core/widgets/reason_dialog.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
@@ -40,34 +41,11 @@ class _CompanyApplicationsScreenState
   }
 
   Future<void> _reject(AppUser customer) async {
-    var reasonText = '';
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Reject ${customer.name}'),
-        scrollable: true,
-        content: TextField(
-          onChanged: (value) => reasonText = value,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Rejection reason',
-            helperText: 'At least 3 characters',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final text = reasonText.trim();
-              if (text.length >= 3) Navigator.pop(ctx, text);
-            },
-            child: const Text('Reject'),
-          ),
-        ],
-      ),
+    final reason = await showReasonDialog(
+      context,
+      title: 'Reject ${customer.name}',
+      action: 'Reject',
+      label: 'Rejection reason',
     );
     if (reason == null || !mounted) return;
 

@@ -179,9 +179,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 );
                                 void choose() {
                                   if (_useInsuranceId == byId) return;
+                                  ref
+                                      .read(authControllerProvider.notifier)
+                                      .clearError();
                                   setState(() {
                                     _useInsuranceId = byId;
                                     _identifierController.clear();
+                                    _passwordController.clear();
                                   });
                                 }
 

@@ -63,7 +63,7 @@ class ClaimCard extends StatelessWidget {
             displayTime(context, claim.incidentAt),
           ),
         const SizedBox(height: 8),
-        StatusBadge(claim.status),
+        StatusBadge(claim.displayStatus),
         if (claim.status.isLiveTrackingStage && !company)
           DetailLine(Icons.near_me_outlined, 'Track truck'),
       ],

@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 enum AccidentStatus {
   submitted,
   accepted,
+  assigned,
   declined,
   truckOnWay,
   toMechanic,
@@ -14,6 +15,8 @@ enum AccidentStatus {
     switch (value) {
       case 'accepted':
         return AccidentStatus.accepted;
+      case 'assigned':
+        return AccidentStatus.assigned;
       case 'declined':
         return AccidentStatus.declined;
       case 'truck_on_way':
@@ -37,6 +40,8 @@ enum AccidentStatus {
         return 'submitted';
       case AccidentStatus.accepted:
         return 'accepted';
+      case AccidentStatus.assigned:
+        return 'assigned';
       case AccidentStatus.declined:
         return 'declined';
       case AccidentStatus.truckOnWay:
@@ -55,9 +60,11 @@ enum AccidentStatus {
   String get label {
     switch (this) {
       case AccidentStatus.submitted:
-        return 'Submitted';
+        return 'Pending review';
       case AccidentStatus.accepted:
         return 'Accepted';
+      case AccidentStatus.assigned:
+        return 'Assistance assigned';
       case AccidentStatus.declined:
         return 'Declined';
       case AccidentStatus.truckOnWay:
@@ -76,7 +83,9 @@ enum AccidentStatus {
   bool get isLiveTrackingStage => this == AccidentStatus.truckOnWay;
 
   bool get isTruckActive =>
-      this == AccidentStatus.accepted || this == AccidentStatus.truckOnWay;
+      this == AccidentStatus.accepted ||
+      this == AccidentStatus.assigned ||
+      this == AccidentStatus.truckOnWay;
 
   bool get isTerminal =>
       this == AccidentStatus.declined || this == AccidentStatus.completed;
@@ -208,6 +217,14 @@ class Accident {
   final String? mechanicShopName;
   final AccidentLocation? mechanicLocation;
   final List<StatusHistoryEntry> statusHistory;
+
+  bool get hasAssignment =>
+      assignedTruckId?.isNotEmpty == true && mechanicShopId?.isNotEmpty == true;
+
+  AccidentStatus get displayStatus =>
+      status == AccidentStatus.accepted && hasAssignment
+      ? AccidentStatus.assigned
+      : status;
 
   factory Accident.fromMap(String id, Map<String, dynamic> map) {
     final locRaw = map['location'];

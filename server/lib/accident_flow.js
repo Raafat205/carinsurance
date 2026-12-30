@@ -1,5 +1,5 @@
 export function isTruckActiveStatus(status) {
-  return status === 'accepted' || status === 'truck_on_way';
+  return status === 'accepted' || status === 'assigned' || status === 'truck_on_way';
 }
 
 export const ACCIDENT_TRANSITIONS = {
@@ -8,6 +8,9 @@ export const ACCIDENT_TRANSITIONS = {
     declined: { role: 'company', requiresReason: true },
   },
   accepted: {
+    truck_on_way: { role: 'truck', requiresReason: false, requiresAssignment: true },
+  },
+  assigned: {
     truck_on_way: { role: 'truck', requiresReason: false, requiresAssignment: true },
   },
   truck_on_way: {
