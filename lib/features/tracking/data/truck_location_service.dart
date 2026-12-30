@@ -63,8 +63,8 @@ class _TruckLocationTaskHandler extends TaskHandler {
           final data = event.data();
           if (data == null ||
               data['assignedTruckId'] != _truckId ||
-              !AccidentStatus.fromString(data['status']?.toString())
-                  .isLiveTrackingStage) {
+              AccidentStatus.fromString(data['status']?.toString()) !=
+                  AccidentStatus.truckOnWay) {
             unawaited(_stop());
             return;
           }

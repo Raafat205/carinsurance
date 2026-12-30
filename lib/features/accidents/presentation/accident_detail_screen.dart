@@ -360,12 +360,7 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
       final trucks = truckState.value ?? const [];
       final shops = shopState.value ?? const [];
       final busyTruckIds = (ref.watch(allAccidentsProvider).value ?? const [])
-          .where(
-            (a) =>
-                a.id != accident.id &&
-                (a.status == AccidentStatus.accepted ||
-                    a.status.isLiveTrackingStage),
-          )
+          .where((a) => a.id != accident.id && a.status.isTruckActive)
           .map((a) => a.assignedTruckId)
           .whereType<String>()
           .toSet();

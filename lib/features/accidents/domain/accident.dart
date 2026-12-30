@@ -73,8 +73,10 @@ enum AccidentStatus {
     }
   }
 
-  bool get isLiveTrackingStage =>
-      this == AccidentStatus.truckOnWay || this == AccidentStatus.toMechanic;
+  bool get isLiveTrackingStage => this == AccidentStatus.truckOnWay;
+
+  bool get isTruckActive =>
+      this == AccidentStatus.accepted || this == AccidentStatus.truckOnWay;
 
   bool get isTerminal =>
       this == AccidentStatus.declined || this == AccidentStatus.completed;

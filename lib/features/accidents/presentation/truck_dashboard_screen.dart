@@ -60,23 +60,9 @@ class _TruckDashboardScreenState extends ConsumerState<TruckDashboardScreen> {
                 ref.invalidate(truckAccidentsProvider(widget.user.uid)),
           ),
           data: (jobs) {
-            final filtered = _tabIndex == 0
-                ? jobs
-                      .where(
-                        (j) =>
-                            j.status == AccidentStatus.accepted ||
-                            j.status == AccidentStatus.truckOnWay ||
-                            j.status == AccidentStatus.toMechanic,
-                      )
-                      .toList()
-                : jobs
-                      .where(
-                        (j) =>
-                            j.status != AccidentStatus.accepted &&
-                            j.status != AccidentStatus.truckOnWay &&
-                            j.status != AccidentStatus.toMechanic,
-                      )
-                      .toList();
+            final filtered = jobs
+                .where((job) => job.status.isTruckActive == (_tabIndex == 0))
+                .toList();
 
             return CustomScrollView(
               slivers: [
@@ -203,7 +189,7 @@ class TruckJobDetailScreen extends ConsumerWidget {
             buttonLabel = 'Start Driving to Accident';
           } else if (job.status == AccidentStatus.truckOnWay) {
             nextStatus = AccidentStatus.toMechanic;
-            buttonLabel = 'Picked Up — Heading to Mechanic';
+            buttonLabel = 'Sent to Mechanic — Finish Tow Job';
           }
 
           return SafeArea(
@@ -217,9 +203,7 @@ class TruckJobDetailScreen extends ConsumerWidget {
                     child: LiveTrackingMap(
                       accident: job,
                       expanded: true,
-                      deviceLocation:
-                          job.status == AccidentStatus.accepted ||
-                          job.status.isLiveTrackingStage,
+                      deviceLocation: job.status.isTruckActive,
                     ),
                   ),
                   Padding(
@@ -232,7 +216,7 @@ class TruckJobDetailScreen extends ConsumerWidget {
                             Text(
                               job.status == AccidentStatus.toMechanic
                                   ? 'To mechanic'
-                                  : job.status.isTerminal
+                                  : !job.status.isTruckActive
                                   ? 'Job summary'
                                   : 'Accident pickup',
                               style: Theme.of(context).textTheme.titleLarge,
@@ -258,7 +242,7 @@ class TruckJobDetailScreen extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        if (job.status.isLiveTrackingStage &&
+                        if (job.status == AccidentStatus.truckOnWay &&
                             job.assignedTruckId != null)
                           PrimaryAction(
                             'Start or resume GPS sharing',
@@ -298,7 +282,7 @@ class TruckJobDetailScreen extends ConsumerWidget {
                                           nextStatus: nextStatus!,
                                         );
                                     if (ok) {
-                                      if (nextStatus!.isLiveTrackingStage &&
+                                      if (nextStatus!.isTruckActive &&
                                           job.assignedTruckId != null) {
                                         final warn =
                                             await TruckLocationService.startSharing(

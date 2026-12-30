@@ -1,8 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { validateAccidentTransition } from '../lib/accident_flow.js';
+import { isTruckActiveStatus, validateAccidentTransition } from '../lib/accident_flow.js';
 import { verifyPaymobHmac } from '../lib/paymob.js';
+
+test('the truck becomes available once the job is sent to the mechanic', () => {
+  for (const status of ['accepted', 'truck_on_way']) {
+    assert.equal(isTruckActiveStatus(status), true);
+  }
+  for (const status of ['to_mechanic', 'being_fixed', 'ready_for_pickup', 'completed']) {
+    assert.equal(isTruckActiveStatus(status), false);
+  }
+});
+
+test('the assigned driver can send the job to the mechanic but cannot advance repairs', () => {
+  const handoff = {
+    currentStatus: 'truck_on_way',
+    nextStatus: 'to_mechanic',
+    actorRole: 'truck',
+    actorUid: 'truck-1',
+    accident: { assignedTruckId: 'truck-1', mechanicShopId: 'shop-1' },
+  };
+  assert.equal(validateAccidentTransition(handoff), true);
+  assert.throws(
+    () => validateAccidentTransition({ ...handoff, actorUid: 'truck-2' }),
+    /not assigned/i,
+  );
+  assert.throws(
+    () => validateAccidentTransition({ ...handoff, currentStatus: 'to_mechanic', nextStatus: 'being_fixed' }),
+    /Only company/i,
+  );
+});
 
 test('valid accident status transitions succeed in exact order', () => {
   const assigned = { assignedTruckId: 'truck-1', mechanicShopId: 'shop-1' };

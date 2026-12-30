@@ -1,4 +1,5 @@
 import { validPoint } from '../../lib/coordinates.js';
+import { isTruckActiveStatus } from '../../lib/accident_flow.js';
 import { db, FieldValue } from '../../lib/firebase.js';
 import {
   handleError,
@@ -47,9 +48,8 @@ export default async function handler(req, res) {
       return sendJson(res, 400, { error: 'Invalid mechanic shop selected.' });
     }
 
-    const activeStatuses = ['accepted', 'truck_on_way', 'to_mechanic'];
     const truckJobs = await db.collection('accidents').where('assignedTruckId', '==', truckId).get();
-    if (truckJobs.docs.some((doc) => doc.id !== accidentId && activeStatuses.includes(doc.data().status))) {
+    if (truckJobs.docs.some((doc) => doc.id !== accidentId && isTruckActiveStatus(doc.data().status))) {
       return sendJson(res, 409, { error: 'This tow truck is busy with another accident.' });
     }
 

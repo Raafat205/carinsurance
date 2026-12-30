@@ -1,3 +1,7 @@
+export function isTruckActiveStatus(status) {
+  return status === 'accepted' || status === 'truck_on_way';
+}
+
 export const ACCIDENT_TRANSITIONS = {
   submitted: {
     accepted: { role: 'company', requiresReason: false },
