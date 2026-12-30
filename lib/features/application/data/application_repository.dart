@@ -22,7 +22,7 @@ class ApplicationRepository {
   final FirebaseFirestore _firestore;
   final FirebaseAuth _auth;
 
-  Future<void> registerCustomer({
+  Future<bool> registerCustomer({
     required String name,
     required String phone,
     required String email,
@@ -57,16 +57,21 @@ class ApplicationRepository {
       password: password,
     );
 
-    if (carPhotos.isNotEmpty) {
+    if (carPhotos.isEmpty) return true;
+
+    // The account already exists here, so a photo error must not fail sign-up.
+    try {
       final urls = <String>[];
       for (final file in carPhotos.take(4)) {
-        final url = await _cloudinary.uploadImage(file, folder: 'vehicles');
-        urls.add(url);
+        urls.add(await _cloudinary.uploadImage(file, folder: 'vehicles'));
       }
       await _apiClient.post(
         '/api/applications/photos',
         body: {'photoUrls': urls},
       );
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

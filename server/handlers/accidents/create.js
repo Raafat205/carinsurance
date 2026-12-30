@@ -23,6 +23,11 @@ export default async function handler(req, res) {
       });
     }
 
+    const expiresAt = user.policyExpiresAt?.toDate?.();
+    if (expiresAt && expiresAt < new Date()) {
+      return sendJson(res, 403, { error: 'Your policy has expired. Please renew it first.' });
+    }
+
     const body = await readJsonBody(req);
     const description = String(body.description || '').trim();
     const incidentAt = String(body.incidentAt || '').trim();
@@ -37,6 +42,9 @@ export default async function handler(req, res) {
     }
     if (!incidentAt || Number.isNaN(Date.parse(incidentAt))) {
       return sendJson(res, 400, { error: 'Valid incident date and time are required.' });
+    }
+    if (Date.parse(incidentAt) > Date.now() + 5 * 60 * 1000) {
+      return sendJson(res, 400, { error: 'Incident time cannot be in the future.' });
     }
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
       return sendJson(res, 400, { error: 'Valid accident coordinates are required.' });

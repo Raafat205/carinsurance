@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-
+import '../../../core/utils/date_format.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_user.dart';
@@ -73,7 +73,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          subtitle: Text(a.incidentAt),
+                          subtitle: Text(formatDateTime(a.incidentAt)),
                           trailing: Chip(label: Text(a.status.label)),
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute(
@@ -122,7 +122,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                       ),
                       const SizedBox(height: 16),
                       FilledButton.icon(
-                        onPressed: () => Navigator.of(context).push(
+                        onPressed: widget.user.isPolicyExpired
+                            ? null
+                            : () => Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => ReportAccidentScreen(
                               customerId: widget.user.uid,
@@ -130,7 +132,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                           ),
                         ),
                         icon: const Icon(Icons.car_crash_outlined),
-                        label: const Text('Report an Accident'),
+                        label: Text(
+                          widget.user.isPolicyExpired
+                              ? 'Policy expired'
+                              : 'Report an Accident',
+                        ),
                       ),
                       if (activeClaim != null) ...[
                         const SizedBox(height: 20),

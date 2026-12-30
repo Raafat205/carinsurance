@@ -46,6 +46,18 @@ export default async function handler(req, res) {
       return sendJson(res, 400, { error: 'Invalid mechanic shop selected.' });
     }
 
+        const activeStatuses = ['accepted', 'truck_on_way', 'to_mechanic'];
+        const truckJobs = await db
+          .collection('accidents')
+          .where('assignedTruckId', '==', truckId)
+          .get();
+        const isBusy = truckJobs.docs.some(
+          (doc) => doc.id !== accidentId && activeStatuses.includes(doc.data().status)
+        );
+        if (isBusy) {
+          return sendJson(res, 409, { error: 'This tow truck is busy with another accident.' });
+        }
+
     const truck = truckSnap.data();
     const shop = shopSnap.data();
     if (!Number.isFinite(shop.lat) || !Number.isFinite(shop.lng) ||

@@ -1,5 +1,6 @@
 import 'dart:async';
-
+import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geocoding/geocoding.dart';
@@ -196,8 +197,68 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
   Future<void> _pickPhotos() async {
     final remaining = 4 - _photos.length;
     if (remaining <= 0) return;
-    final picked = await _picker.pickMultiImage(imageQuality: 80);
-    if (picked.isEmpty) return;
+
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take Photo'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from Gallery'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+
+    var picked = <XFile>[];
+    try {
+      if (source == ImageSource.camera) {
+        final photo = await _picker.pickImage(
+          source: ImageSource.camera,
+          imageQuality: 80,
+        );
+        if (photo != null) picked = [photo];
+      } else {
+        final status = await Permission.photos.request();
+        if (!mounted) return;
+        if (!status.isGranted && !status.isLimited) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Photo access is required to choose a photo.'),
+              action: status.isPermanentlyDenied
+                  ? SnackBarAction(label: 'Settings', onPressed: openAppSettings)
+                  : null,
+            ),
+          );
+          return;
+        }
+        picked = await _picker.pickMultiImage(imageQuality: 80);
+      }
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.code == 'camera_access_denied'
+                ? 'Camera permission is required to take a photo.'
+                : 'Could not open photos. Please try again.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (picked.isEmpty || !mounted) return;
+
     setState(() {
       _photos.addAll(picked.take(remaining));
     });
@@ -213,12 +274,34 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
       );
       return;
     }
+    if (_photos.isEmpty) {
+      final sendAnyway = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('No photos added'),
+          content: const Text(
+            'Photos help the company review your claim faster. Submit without photos?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Add Photos'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Submit Anyway'),
+            ),
+          ],
+        ),
+      );
+      if (sendAnyway != true || !mounted) return;
+    }
     final id = await ref
         .read(accidentControllerProvider.notifier)
         .createAccident(
           customerId: widget.customerId,
           description: _descCtrl.text,
-          incidentAt: _incidentAt.toIso8601String(),
+          incidentAt: _incidentAt.toUtc().toIso8601String(),
           lat: _pin.latitude,
           lng: _pin.longitude,
           address: _address,
@@ -347,27 +430,39 @@ class _ReportAccidentScreenState extends ConsumerState<ReportAccidentScreen> {
                     ),
                     trailing: TextButton(
                       onPressed: () async {
+                        final now = DateTime.now();
                         final date = await showDatePicker(
                           context: context,
-                          initialDate: _incidentAt,
+                          initialDate: _incidentAt.isAfter(now)
+                              ? now
+                              : _incidentAt,
                           firstDate: DateTime(2020),
-                          lastDate: DateTime.now().add(const Duration(days: 1)),
+                          lastDate: now,
                         );
                         if (date == null || !context.mounted) return;
                         final time = await showTimePicker(
                           context: context,
                           initialTime: TimeOfDay.fromDateTime(_incidentAt),
                         );
-                        if (time == null) return;
-                        setState(() {
-                          _incidentAt = DateTime(
-                            date.year,
-                            date.month,
-                            date.day,
-                            time.hour,
-                            time.minute,
+                        if (time == null || !context.mounted) return;
+                        final selected = DateTime(
+                          date.year,
+                          date.month,
+                          date.day,
+                          time.hour,
+                          time.minute,
+                        );
+                        if (selected.isAfter(DateTime.now())) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Incident time cannot be in the future.',
+                              ),
+                            ),
                           );
-                        });
+                          return;
+                        }
+                        setState(() => _incidentAt = selected);
                         _scheduleDraftSave();
                       },
                       child: const Text('Change'),

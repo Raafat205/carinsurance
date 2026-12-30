@@ -2,7 +2,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
-
+import '../../../core/utils/date_format.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/domain/app_user.dart';
@@ -31,15 +31,22 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
   String? _selectedShopId;
 
   Future<void> _decline(Accident accident) async {
-    final ctrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    var reasonText = '';
     final reason = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Decline Accident Claim'),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 3,
-          decoration: const InputDecoration(labelText: 'Reason (required)'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            onChanged: (value) => reasonText = value,
+            maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Reason (required)'),
+            validator: (value) => (value == null || value.trim().length < 3)
+                ? 'Please write a reason (at least 3 characters)'
+                : null,
+          ),
         ),
         actions: [
           TextButton(
@@ -48,15 +55,15 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
           ),
           FilledButton(
             onPressed: () {
-              final text = ctrl.text.trim();
-              if (text.length >= 3) Navigator.pop(ctx, text);
+              if (formKey.currentState!.validate()) {
+                Navigator.pop(ctx, reasonText.trim());
+              }
             },
             child: const Text('Decline'),
           ),
         ],
       ),
     );
-    ctrl.dispose();
     if (reason == null || !mounted) return;
     await _moveStatus(accident.id, AccidentStatus.declined, reason: reason);
   }
@@ -130,6 +137,8 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(accident.description),
+                        const SizedBox(height: 6),
+                        Text('Incident: ${formatDateTime(accident.incidentAt)}'),
                         if (accident.location.address.isNotEmpty) ...[
                           const SizedBox(height: 6),
                           Text('Location: ${accident.location.address}'),
@@ -230,7 +239,7 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                     dense: true,
                     leading: const Icon(Icons.check_circle_outline, size: 20),
                     title: Text(h.status.label),
-                    subtitle: Text('${h.note} • ${h.at}'),
+                    subtitle: Text('${h.note} • ${formatDateTime(h.at)}'),
                   ),
                 ),
               ],
@@ -267,9 +276,20 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
     if (accident.status == AccidentStatus.accepted) {
       final trucks = ref.watch(trucksProvider).value ?? const [];
       final shops = ref.watch(mechanicShopsProvider).value ?? const [];
+      final busyTruckIds = (ref.watch(allAccidentsProvider).value ?? const [])
+          .where(
+            (a) =>
+        a.id != accident.id &&
+            (a.status == AccidentStatus.accepted ||
+                a.status.isLiveTrackingStage),
+      )
+          .map((a) => a.assignedTruckId)
+          .whereType<String>()
+          .toSet();
+      final freeTrucks = trucks.where((t) => !busyTruckIds.contains(t.uid));
       _selectedTruckId ??=
           accident.assignedTruckId ??
-          (trucks.isNotEmpty ? trucks.first.uid : null);
+              (freeTrucks.isNotEmpty ? freeTrucks.first.uid : null);
       _selectedShopId ??=
           accident.mechanicShopId ?? (shops.isNotEmpty ? shops.first.id : null);
 
@@ -287,12 +307,15 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
               DropdownButtonFormField<String>(
                 initialValue: _selectedTruckId,
                 decoration: const InputDecoration(labelText: 'Tow Truck'),
-                items: trucks
-                    .map(
-                      (t) =>
-                          DropdownMenuItem(value: t.uid, child: Text(t.name)),
-                    )
-                    .toList(),
+                isExpanded: true,
+                items: trucks.map((t) {
+                  final busy = busyTruckIds.contains(t.uid);
+                  return DropdownMenuItem(
+                    value: t.uid,
+                    enabled: !busy,
+                    child: Text(busy ? '${t.name} (busy)' : t.name),
+                  );
+                }).toList(),
                 onChanged: (v) => setState(() => _selectedTruckId = v),
               ),
               const SizedBox(height: 12),
@@ -309,8 +332,9 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
               const SizedBox(height: 12),
               FilledButton(
                 onPressed:
-                    loading ||
-                        _selectedTruckId == null ||
+                loading ||
+                    busyTruckIds.contains(_selectedTruckId) ||
+                    _selectedTruckId == null ||
                         _selectedShopId == null
                     ? null
                     : () async {
@@ -321,13 +345,21 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                               truckId: _selectedTruckId!,
                               mechanicShopId: _selectedShopId!,
                             );
-                        if (ok && mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Truck and mechanic assigned.'),
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              ok
+                                  ? 'Truck and mechanic assigned.'
+                                  : mapErrorToMessage(
+                                ref
+                                    .read(accidentControllerProvider)
+                                    .error ??
+                                    'Failed',
+                              ),
                             ),
-                          );
-                        }
+                          ),
+                        );
                       },
                 child: const Text('Save Assignment'),
               ),

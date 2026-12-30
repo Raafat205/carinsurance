@@ -43,10 +43,11 @@ export default async function handler(req, res) {
 
   try {
     const body = await parseFormOrJson(req);
-    let paymentId = String(body.paymentId || '').trim();
+    const isPaymob = process.env.PAYMENT_MODE === 'paymob';
+    let paymentId = isPaymob ? '' : String(body.paymentId || '').trim();
     let providerRef = null;
 
-    if (body.obj && (req.query?.hmac || body.hmac)) {
+    if (isPaymob) {
       const hmac = String(req.query?.hmac || body.hmac || '');
       const secret = process.env.PAYMOB_HMAC_SECRET || '';
       if (!verifyPaymobHmac(body.obj, hmac, secret)) {
@@ -73,6 +74,15 @@ export default async function handler(req, res) {
       }
 
       const payment = paySnap.data();
+            if (
+              isPaymob &&
+              (Number(body.obj.amount_cents) !== payment.amountEgp * 100 ||
+                body.obj.currency !== 'EGP')
+            ) {
+              const err = new Error('Paid amount does not match the plan price.');
+              err.statusCode = 400;
+              throw err;
+            }
       const userRef = db.collection('users').doc(payment.uid);
       const userSnap = await tx.get(userRef);
       if (!userSnap.exists) {
@@ -93,6 +103,9 @@ export default async function handler(req, res) {
 
       const insuranceId = user.insuranceId || generateInsuranceId();
       const now = FieldValue.serverTimestamp();
+      const startsAt = new Date();
+      const expiresAt = new Date(startsAt);
+      expiresAt.setFullYear(expiresAt.getFullYear() + 1);
 
       tx.update(payRef, {
         status: 'paid',
@@ -103,6 +116,8 @@ export default async function handler(req, res) {
       tx.update(userRef, {
         applicationStatus: 'active',
         insuranceId,
+        policyStartsAt: startsAt,
+        policyExpiresAt: expiresAt,
         updatedAt: now,
       });
 

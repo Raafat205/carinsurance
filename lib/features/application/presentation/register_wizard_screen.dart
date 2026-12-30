@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+import '../../../core/utils/validators.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,14 +51,75 @@ class _RegisterWizardScreenState extends ConsumerState<RegisterWizardScreen> {
   Future<void> _pickPhotos() async {
     final remaining = 4 - _carPhotos.length;
     if (remaining <= 0) return;
-    final picked = await _picker.pickMultiImage(imageQuality: 80);
-    if (picked.isEmpty) return;
+
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take Photo'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from Gallery'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+
+    var picked = <XFile>[];
+    try {
+      if (source == ImageSource.camera) {
+        final photo = await _picker.pickImage(
+          source: ImageSource.camera,
+          imageQuality: 80,
+        );
+        if (photo != null) picked = [photo];
+      } else {
+        final status = await Permission.photos.request();
+        if (!mounted) return;
+        if (!status.isGranted && !status.isLimited) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Photo access is required to choose a photo.'),
+              action: status.isPermanentlyDenied
+                  ? SnackBarAction(label: 'Settings', onPressed: openAppSettings)
+                  : null,
+            ),
+          );
+          return;
+        }
+        picked = await _picker.pickMultiImage(imageQuality: 80);
+      }
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.code == 'camera_access_denied'
+                ? 'Camera permission is required to take a photo.'
+                : 'Could not open photos. Please try again.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (picked.isEmpty || !mounted) return;
+
     setState(() {
       _carPhotos.addAll(picked.take(remaining));
     });
   }
 
   void _nextStep() {
+    ref.read(applicationControllerProvider.notifier).clearError();
     if (_step == 0 && !_accountFormKey.currentState!.validate()) return;
     if (_step == 1 && !_vehicleFormKey.currentState!.validate()) return;
     if (_step < 2) {
@@ -78,7 +142,18 @@ class _RegisterWizardScreenState extends ConsumerState<RegisterWizardScreen> {
         );
 
     if (ok && mounted) {
+      final photosUploaded = ref
+          .read(applicationControllerProvider.notifier)
+          .photosUploaded;
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).popUntil((route) => route.isFirst);
+      if (!photosUploaded) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Application submitted, but the photos were not uploaded.'),
+          ),
+        );
+      }
     }
   }
 
@@ -144,8 +219,14 @@ class _RegisterWizardScreenState extends ConsumerState<RegisterWizardScreen> {
                   if (_step > 0) ...[
                     Expanded(
                       child: OutlinedButton(
-                        onPressed:
-                            isLoading ? null : () => setState(() => _step -= 1),
+                        onPressed: isLoading
+                            ? null
+                            : () {
+                          ref
+                              .read(applicationControllerProvider.notifier)
+                              .clearError();
+                          setState(() => _step -= 1);
+                        },
                         child: const Text('Back'),
                       ),
                     ),
@@ -186,9 +267,7 @@ class _RegisterWizardScreenState extends ConsumerState<RegisterWizardScreen> {
               labelText: 'Full Name',
               prefixIcon: Icon(Icons.person_outline),
             ),
-            validator: (v) =>
-                (v == null || v.trim().length < 2) ? 'Enter your name' : null,
-          ),
+              validator: Validators.name,),
           const SizedBox(height: 14),
           TextFormField(
             controller: _phoneCtrl,
@@ -198,9 +277,7 @@ class _RegisterWizardScreenState extends ConsumerState<RegisterWizardScreen> {
               labelText: 'Phone Number',
               prefixIcon: Icon(Icons.phone_outlined),
             ),
-            validator: (v) => (v == null || v.trim().length < 8)
-                ? 'Enter a valid phone number'
-                : null,
+            validator: Validators.phone,
           ),
           const SizedBox(height: 14),
           TextFormField(
@@ -211,9 +288,7 @@ class _RegisterWizardScreenState extends ConsumerState<RegisterWizardScreen> {
               labelText: 'Email Address',
               prefixIcon: Icon(Icons.email_outlined),
             ),
-            validator: (v) => (v == null || !v.contains('@'))
-                ? 'Enter a valid email'
-                : null,
+            validator: Validators.email,
           ),
           const SizedBox(height: 14),
           TextFormField(
@@ -223,9 +298,7 @@ class _RegisterWizardScreenState extends ConsumerState<RegisterWizardScreen> {
               labelText: 'Password',
               prefixIcon: Icon(Icons.lock_outline),
             ),
-            validator: (v) => (v == null || v.length < 6)
-                ? 'Minimum 6 characters'
-                : null,
+            validator: Validators.password,
           ),
         ],
       ),
@@ -257,13 +330,7 @@ class _RegisterWizardScreenState extends ConsumerState<RegisterWizardScreen> {
               labelText: 'Year (e.g. 2022)',
               prefixIcon: Icon(Icons.calendar_today_outlined),
             ),
-            validator: (v) {
-              final year = int.tryParse(v?.trim() ?? '');
-              if (year == null || year < 1950 || year > 2030) {
-                return 'Enter a valid year';
-              }
-              return null;
-            },
+            validator: Validators.year,
           ),
           const SizedBox(height: 14),
           TextFormField(
@@ -283,8 +350,7 @@ class _RegisterWizardScreenState extends ConsumerState<RegisterWizardScreen> {
               labelText: 'Color',
               prefixIcon: Icon(Icons.palette_outlined),
             ),
-            validator: (v) =>
-                (v == null || v.trim().isEmpty) ? 'Enter vehicle color' : null,
+              validator: Validators.color,
           ),
           const SizedBox(height: 18),
           OutlinedButton.icon(

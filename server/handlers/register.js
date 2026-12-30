@@ -24,14 +24,27 @@ export default async function handler(req, res) {
     const plate = String(vehicle.plate || '').trim();
     const color = String(vehicle.color || '').trim();
 
-    if (name.length < 2) return sendJson(res, 400, { error: 'Valid name is required.' });
-    if (phone.length < 8) return sendJson(res, 400, { error: 'Valid phone is required.' });
-    if (!email.includes('@')) return sendJson(res, 400, { error: 'Valid email is required.' });
-    if (password.length < 6) {
-      return sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
+    if (!/^[\p{L}\p{M}\s.'-]{3,60}$/u.test(name)) {
+      return sendJson(res, 400, { error: 'Enter a valid name (letters only).' });
     }
-    if (!model || !plate || !color || !Number.isInteger(year) || year < 1950 || year > 2030) {
-      return sendJson(res, 400, { error: 'Valid vehicle model, year, plate, and color are required.' });
+    if (!/^01[0125]\d{8}$/.test(phone)) {
+      return sendJson(res, 400, { error: 'Enter a valid Egyptian mobile number.' });
+    }
+    if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(email)) {
+      return sendJson(res, 400, { error: 'Enter a valid email address.' });
+    }
+    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      return sendJson(res, 400, { error: 'Password needs 8+ characters with letters and numbers.' });
+    }
+    const maxYear = new Date().getFullYear() + 1;
+    if (!model || !Number.isInteger(year) || year < 1950 || year > maxYear) {
+      return sendJson(res, 400, { error: 'Enter a valid vehicle model and year.' });
+    }
+    if (!/^(?=.*\p{L})(?=.*\p{N})[\p{L}\p{N}\s-]{2,12}$/u.test(plate)) {
+      return sendJson(res, 400, { error: 'Enter a valid license plate.' });
+    }
+    if (!/^[\p{L}\s]{3,20}$/u.test(color)) {
+      return sendJson(res, 400, { error: 'Enter a valid color.' });
     }
 
     const plan = getPlan(planId);

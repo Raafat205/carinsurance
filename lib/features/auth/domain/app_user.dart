@@ -111,6 +111,7 @@ class AppUser {
     required this.email,
     required this.applicationStatus,
     this.insuranceId,
+    this.policyExpiresAt,
     this.address,
     this.rejectionReason,
     this.planId,
@@ -126,12 +127,15 @@ class AppUser {
   final String email;
   final ApplicationStatus applicationStatus;
   final String? insuranceId;
+  final DateTime? policyExpiresAt;
   final String? address;
   final String? rejectionReason;
   final String? planId;
   final int? planPriceEgp;
   final VehicleDetails? vehicle;
   final List<String> fcmTokens;
+  bool get isPolicyExpired =>
+      policyExpiresAt != null && policyExpiresAt!.isBefore(DateTime.now());
 
   factory AppUser.fromMap(String uid, Map<String, dynamic> map) {
     final vehicleRaw = map['vehicle'];
@@ -145,6 +149,7 @@ class AppUser {
         map['applicationStatus']?.toString(),
       ),
       insuranceId: map['insuranceId']?.toString(),
+      policyExpiresAt: (map['policyExpiresAt'] as Timestamp?)?.toDate(),
       address: map['address']?.toString(),
       rejectionReason: map['rejectionReason']?.toString(),
       planId: map['planId']?.toString(),

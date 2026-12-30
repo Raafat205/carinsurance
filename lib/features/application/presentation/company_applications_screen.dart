@@ -37,16 +37,23 @@ class _CompanyApplicationsScreenState
   }
 
   Future<void> _reject(AppUser customer) async {
+    final formKey = GlobalKey<FormState>();
     var reasonText = '';
     final reason = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Reject ${customer.name}'),
-        content: TextField(
-          onChanged: (value) => reasonText = value,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Rejection reason (required)',
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            onChanged: (value) => reasonText = value,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Rejection reason (required)',
+            ),
+            validator: (value) => (value == null || value.trim().length < 3)
+                ? 'Please write a reason (at least 3 characters)'
+                : null,
           ),
         ),
         actions: [
@@ -56,8 +63,9 @@ class _CompanyApplicationsScreenState
           ),
           FilledButton(
             onPressed: () {
-              final text = reasonText.trim();
-              if (text.length >= 3) Navigator.pop(ctx, text);
+              if (formKey.currentState!.validate()) {
+                Navigator.pop(ctx, reasonText.trim());
+              }
             },
             child: const Text('Reject'),
           ),

@@ -42,13 +42,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _showResetDialog() async {
-    final ctrl = TextEditingController(text: _identifierController.text);
+    var identifier = _identifierController.text;
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Reset Password'),
-        content: TextField(
-          controller: ctrl,
+        content: TextFormField(
+          initialValue: identifier,
+          onChanged: (value) => identifier = value,
           decoration: InputDecoration(
             labelText: _useInsuranceId ? 'Insurance ID' : 'Email Address',
           ),
@@ -60,7 +61,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
           FilledButton(
             onPressed: () {
-              final value = ctrl.text.trim();
+              final value = identifier.trim();
               if (value.isNotEmpty) Navigator.pop(ctx, value);
             },
             child: const Text('Send Reset Link'),
@@ -68,7 +69,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ],
       ),
     );
-    ctrl.dispose();
     if (result == null || !mounted) return;
 
     try {
@@ -135,11 +135,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       onSelectionChanged: isLoading
                           ? null
                           : (set) {
-                              setState(() {
-                                _useInsuranceId = set.first;
-                                _identifierController.clear();
-                              });
-                            },
+                        ref
+                            .read(authControllerProvider.notifier)
+                            .clearError();
+                        _formKey.currentState?.reset();
+                        setState(() {
+                          _useInsuranceId = set.first;
+                          _identifierController.clear();
+                          _passwordController.clear();
+                        });
+                      },
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -248,11 +253,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     OutlinedButton(
                       onPressed: isLoading
                           ? null
-                          : () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const RegisterWizardScreen(),
-                                ),
-                              ),
+                          : () {
+                        ref
+                            .read(authControllerProvider.notifier)
+                            .clearError();
+                        _formKey.currentState?.reset();
+                        _identifierController.clear();
+                        _passwordController.clear();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const RegisterWizardScreen(),
+                          ),
+                        );
+                      },
                       child: const Text('New Customer? Apply for Insurance'),
                     ),
                   ],

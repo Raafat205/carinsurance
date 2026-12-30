@@ -32,6 +32,9 @@ final currentAppUserProvider = StreamProvider<AppUser?>((ref) {
 class AuthController extends Notifier<AsyncValue<void>> {
   @override
   AsyncValue<void> build() => const AsyncData(null);
+  void clearError() {
+    if (state.hasError) state = const AsyncData(null);
+  }
 
   Future<bool> signInWithEmail({
     required String email,

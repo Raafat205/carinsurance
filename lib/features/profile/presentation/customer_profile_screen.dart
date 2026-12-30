@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_exception.dart';
+import '../../../core/utils/date_format.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_providers.dart';
 
@@ -180,7 +181,9 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            user.applicationStatus.label,
+                            user.isPolicyExpired
+                                ? 'Expired'
+                                : user.applicationStatus.label,
                             style: TextStyle(
                               color: theme.colorScheme.onPrimaryContainer,
                             ),
@@ -212,7 +215,12 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                 'Plan',
                 plan == null ? '' : '${plan.name} · EGP ${plan.priceEgp}/year',
               ),
-              _detail('Status', user.applicationStatus.label),
+              _detail(
+                'Status',
+                user.isPolicyExpired ? 'Expired' : user.applicationStatus.label,
+              ),
+              if (user.policyExpiresAt != null)
+                _detail('Valid until', formatDate(user.policyExpiresAt!)),
             ]),
             if (vehicle != null)
               _section(context, 'Vehicle', Icons.directions_car_outlined, [

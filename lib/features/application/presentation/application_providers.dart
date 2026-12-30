@@ -27,6 +27,10 @@ final customerApplicationsProvider = StreamProvider<List<AppUser>>((ref) {
 });
 
 class ApplicationController extends Notifier<AsyncValue<void>> {
+  bool photosUploaded = true;
+  void clearError() {
+    if (state.hasError) state = const AsyncData(null);
+  }
   @override
   AsyncValue<void> build() => const AsyncData(null);
 
@@ -44,7 +48,7 @@ class ApplicationController extends Notifier<AsyncValue<void>> {
   }) async {
     state = const AsyncLoading();
     try {
-      await ref
+      photosUploaded = await ref
           .read(applicationRepositoryProvider)
           .registerCustomer(
             name: name,
@@ -96,6 +100,7 @@ class ApplicationController extends Notifier<AsyncValue<void>> {
 }
 
 final applicationControllerProvider =
-    NotifierProvider<ApplicationController, AsyncValue<void>>(
+    NotifierProvider.autoDispose<ApplicationController, AsyncValue<void>>(
       ApplicationController.new,
     );
+
