@@ -1,3 +1,4 @@
+import { validPoint } from '../../lib/coordinates.js';
 import { db, FieldValue } from '../../lib/firebase.js';
 import {
   handleError,
@@ -46,22 +47,15 @@ export default async function handler(req, res) {
       return sendJson(res, 400, { error: 'Invalid mechanic shop selected.' });
     }
 
-        const activeStatuses = ['accepted', 'truck_on_way', 'to_mechanic'];
-        const truckJobs = await db
-          .collection('accidents')
-          .where('assignedTruckId', '==', truckId)
-          .get();
-        const isBusy = truckJobs.docs.some(
-          (doc) => doc.id !== accidentId && activeStatuses.includes(doc.data().status)
-        );
-        if (isBusy) {
-          return sendJson(res, 409, { error: 'This tow truck is busy with another accident.' });
-        }
+    const activeStatuses = ['accepted', 'truck_on_way', 'to_mechanic'];
+    const truckJobs = await db.collection('accidents').where('assignedTruckId', '==', truckId).get();
+    if (truckJobs.docs.some((doc) => doc.id !== accidentId && activeStatuses.includes(doc.data().status))) {
+      return sendJson(res, 409, { error: 'This tow truck is busy with another accident.' });
+    }
 
     const truck = truckSnap.data();
     const shop = shopSnap.data();
-    if (!Number.isFinite(shop.lat) || !Number.isFinite(shop.lng) ||
-        Math.abs(shop.lat) > 90 || Math.abs(shop.lng) > 180) {
+    if (!validPoint(shop.lat, shop.lng)) {
       return sendJson(res, 400, { error: 'The mechanic shop needs valid GPS coordinates.' });
     }
 

@@ -1,3 +1,4 @@
+import { validPoint } from '../../lib/coordinates.js';
 import crypto from 'node:crypto';
 import { db, FieldValue } from '../../lib/firebase.js';
 import {
@@ -32,8 +33,7 @@ export default async function handler(req, res) {
     const description = String(body.description || '').trim();
     const incidentAt = String(body.incidentAt || '').trim();
     const location = body.location || {};
-    const lat = Number(location.lat);
-    const lng = Number(location.lng);
+    const { lat, lng } = location;
     const address = String(location.address || '').trim();
     const photoUrls = Array.isArray(body.photoUrls) ? body.photoUrls : [];
 
@@ -46,7 +46,7 @@ export default async function handler(req, res) {
     if (Date.parse(incidentAt) > Date.now() + 5 * 60 * 1000) {
       return sendJson(res, 400, { error: 'Incident time cannot be in the future.' });
     }
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    if (!validPoint(lat, lng)) {
       return sendJson(res, 400, { error: 'Valid accident coordinates are required.' });
     }
     if (photoUrls.length > 4) {

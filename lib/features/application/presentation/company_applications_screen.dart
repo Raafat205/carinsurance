@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../core/widgets/premium.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/widgets/state_views.dart';
@@ -19,6 +21,7 @@ class _CompanyApplicationsScreenState
   bool _pendingOnly = true;
 
   Future<void> _approve(AppUser customer) async {
+    if (ref.read(applicationControllerProvider).isLoading) return;
     final ok = await ref
         .read(applicationControllerProvider.notifier)
         .approve(customer.uid);
@@ -37,23 +40,18 @@ class _CompanyApplicationsScreenState
   }
 
   Future<void> _reject(AppUser customer) async {
-    final formKey = GlobalKey<FormState>();
     var reasonText = '';
     final reason = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Reject ${customer.name}'),
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            onChanged: (value) => reasonText = value,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Rejection reason (required)',
-            ),
-            validator: (value) => (value == null || value.trim().length < 3)
-                ? 'Please write a reason (at least 3 characters)'
-                : null,
+        scrollable: true,
+        content: TextField(
+          onChanged: (value) => reasonText = value,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Rejection reason',
+            helperText: 'At least 3 characters',
           ),
         ),
         actions: [
@@ -63,9 +61,8 @@ class _CompanyApplicationsScreenState
           ),
           FilledButton(
             onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(ctx, reasonText.trim());
-              }
+              final text = reasonText.trim();
+              if (text.length >= 3) Navigator.pop(ctx, text);
             },
             child: const Text('Reject'),
           ),
@@ -74,6 +71,7 @@ class _CompanyApplicationsScreenState
     );
     if (reason == null || !mounted) return;
 
+    if (ref.read(applicationControllerProvider).isLoading) return;
     final ok = await ref
         .read(applicationControllerProvider.notifier)
         .reject(customer.uid, reason);
@@ -94,34 +92,36 @@ class _CompanyApplicationsScreenState
   @override
   Widget build(BuildContext context) {
     final appsAsync = ref.watch(customerApplicationsProvider);
-    final actionLoading = ref.watch(applicationControllerProvider).isLoading;
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Row(
-            children: [
-              FilterChip(
-                label: const Text('Pending Only'),
-                selected: _pendingOnly,
-                onSelected: (v) => setState(() => _pendingOnly = v),
-              ),
-            ],
+        SwitchListTile(
+          title: Text(
+            'Applications',
+            style: Theme.of(context).textTheme.titleLarge,
           ),
+          subtitle: const Text('Pending only'),
+          value: _pendingOnly,
+          onChanged: (v) => setState(() => _pendingOnly = v),
         ),
         Expanded(
           child: appsAsync.when(
-            loading: () => const LoadingView(message: 'Loading applications...'),
-            error: (e, _) => ErrorView(message: mapErrorToMessage(e)),
+            loading: () => LoadingView(
+              message: 'Loading applications...',
+              onRetry: () => ref.invalidate(customerApplicationsProvider),
+            ),
+            error: (e, _) => ErrorView(
+              message: mapErrorToMessage(e),
+              onRetry: () => ref.invalidate(customerApplicationsProvider),
+            ),
             data: (apps) {
               final filtered = _pendingOnly
                   ? apps
-                      .where(
-                        (a) =>
-                            a.applicationStatus == ApplicationStatus.pending,
-                      )
-                      .toList()
+                        .where(
+                          (a) =>
+                              a.applicationStatus == ApplicationStatus.pending,
+                        )
+                        .toList()
                   : apps;
 
               if (filtered.isEmpty) {
@@ -140,86 +140,61 @@ class _CompanyApplicationsScreenState
                 itemBuilder: (context, index) {
                   final customer = filtered[index];
                   final plan = AppConfig.findPlan(customer.planId);
-                  final isPending =
-                      customer.applicationStatus == ApplicationStatus.pending;
-
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  final v = customer.vehicle;
+                  return Panel(
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => _Review(
+                          uid: customer.uid,
+                          approve: _approve,
+                          reject: _reject,
+                        ),
+                      ),
+                    ),
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Text(
+                          if (v != null && v.photoUrls.isNotEmpty) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.network(
+                                v.photoUrls.first,
+                                width: 74,
+                                height: 84,
+                                fit: BoxFit.cover,
+                                cacheWidth: 240,
+                                errorBuilder: (_, _, _) =>
+                                    const Icon(Icons.directions_car_outlined),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
                                   customer.name,
                                   style: Theme.of(context)
                                       .textTheme
-                                      .titleMedium
-                                      ?.copyWith(fontWeight: FontWeight.bold),
+                                      .titleMedium,
                                 ),
-                              ),
-                              Chip(label: Text(customer.applicationStatus.label)),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text('${customer.email} • ${customer.phone}'),
-                          if (plan != null)
-                            Text('Plan: ${plan.name} (EGP ${plan.priceEgp}/yr)'),
-                          if (customer.vehicle != null)
-                            Text(
-                              'Car: ${customer.vehicle!.model} (${customer.vehicle!.year}) • ${customer.vehicle!.color} • ${customer.vehicle!.plate}',
-                            ),
-                          if (customer.vehicle?.photoUrls.isNotEmpty == true) ...[
-                            const SizedBox(height: 8),
-                            SizedBox(
-                              height: 72,
-                              child: ListView.separated(
-                                scrollDirection: Axis.horizontal,
-                                itemCount: customer.vehicle!.photoUrls.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(width: 8),
-                                itemBuilder: (_, i) => ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Image.network(
-                                    customer.vehicle!.photoUrls[i],
-                                    width: 96,
-                                    height: 72,
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                          if (isPending) ...[
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton(
-                                    onPressed: actionLoading
-                                        ? null
-                                        : () => _reject(customer),
-                                    child: const Text('Reject'),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: FilledButton(
-                                    onPressed: actionLoading
-                                        ? null
-                                        : () => _approve(customer),
-                                    child: const Text('Approve'),
-                                  ),
-                                ),
+                                const SizedBox(height: 8),
+                                StatusBadge(customer.applicationStatus),
                               ],
                             ),
-                          ],
+                          ),
+                          const Icon(Icons.chevron_right),
                         ],
                       ),
-                    ),
+                      if (v != null)
+                        DetailLine(
+                          Icons.directions_car_outlined,
+                          '${v.year} ${v.model}',
+                        ),
+                      if (plan != null)
+                        DetailLine(Icons.layers_outlined, plan.name),
+                    ],
                   );
                 },
               );
@@ -227,6 +202,142 @@ class _CompanyApplicationsScreenState
           ),
         ),
       ],
+    );
+  }
+}
+
+class _Review extends ConsumerWidget {
+  const _Review({
+    required this.uid,
+    required this.approve,
+    required this.reject,
+  });
+  final String uid;
+  final Future<void> Function(AppUser) approve, reject;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final loading = ref.watch(applicationControllerProvider).isLoading;
+    final type = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Review application')),
+      body: SafeArea(
+        child: ref
+            .watch(customerApplicationsProvider)
+            .when(
+              loading: () => LoadingView(
+                message: 'Loading application...',
+                onRetry: () => ref.invalidate(customerApplicationsProvider),
+              ),
+              error: (e, _) => ErrorView(
+                message: mapErrorToMessage(e),
+                onRetry: () => ref.invalidate(customerApplicationsProvider),
+              ),
+              data: (apps) {
+                final user = apps.where((a) => a.uid == uid).firstOrNull;
+                if (user == null) {
+                  return const EmptyView(
+                    icon: Icons.person_off_outlined,
+                    title: 'Application unavailable',
+                  );
+                }
+                final v = user.vehicle;
+                final plan = AppConfig.findPlan(user.planId);
+                return ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    StatusBadge(user.applicationStatus),
+                    const SizedBox(height: 16),
+                    Panel(
+                      children: [
+                        Text(user.name, style: type.titleLarge),
+                        DetailLine(Icons.mail_outline, user.email),
+                        DetailLine(Icons.phone_outlined, user.phone),
+                      ],
+                    ),
+                    if (v != null) ...[
+                      const SizedBox(height: 16),
+                      Panel(
+                        children: [
+                          Text('Vehicle details', style: type.titleLarge),
+                          const Divider(),
+                          DetailLine(
+                            Icons.directions_car_outlined,
+                            '${v.year} ${v.model}',
+                          ),
+                          DetailLine(Icons.badge_outlined, v.plate),
+                          DetailLine(Icons.palette_outlined, v.color),
+                          if (v.photoUrls.isNotEmpty)
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final url in v.photoUrls)
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Image.network(
+                                      url,
+                                      width: 126,
+                                      height: 108,
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 480,
+                                      errorBuilder: (_, _, _) => const Icon(
+                                        Icons.broken_image_outlined,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (plan != null) ...[
+                      const SizedBox(height: 16),
+                      Panel(
+                        children: [
+                          Text('Plan summary', style: type.titleLarge),
+                          DetailLine(Icons.layers_outlined, plan.name),
+                          Text(price(user.planPriceEgp ?? plan.priceEgp)),
+                        ],
+                      ),
+                    ],
+                    if (user.applicationStatus == ApplicationStatus.rejected &&
+                        user.rejectionReason != null)
+                      DetailLine(Icons.info_outline, user.rejectionReason!),
+                    if (user.applicationStatus ==
+                        ApplicationStatus.pending) ...[
+                      const SizedBox(height: 24),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Theme.of(context)
+                                    .colorScheme
+                                    .error,
+                                side: BorderSide(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                              onPressed: loading ? null : () => reject(user),
+                              child: const Text('Reject'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: PrimaryAction(
+                              'Approve',
+                              busy: loading,
+                              onTap: () => approve(user),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
+      ),
     );
   }
 }

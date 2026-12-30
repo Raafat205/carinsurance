@@ -6,6 +6,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../accidents/data/report_location.dart';
+import '../../accidents/domain/accident.dart';
+
+bool staleTracking(DateTime? at, DateTime now) =>
+    at == null ||
+    now.difference(at) > const Duration(minutes: 2) ||
+    at.difference(now) > const Duration(seconds: 30);
+
 @pragma('vm:entry-point')
 void truckLocationTaskCallback() {
   FlutterForegroundTask.setTaskHandler(_TruckLocationTaskHandler());
@@ -17,19 +25,52 @@ class _TruckLocationTaskHandler extends TaskHandler {
   Position? _lastSent;
   DateTime? _lastSentAt;
   bool _publishing = false;
+  bool _stopped = false, _active = false;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _job;
+  Future<void> _stop() async {
+    if (_stopped) return;
+    _stopped = true;
+    await _job?.cancel();
+    await FlutterForegroundTask.stopService();
+  }
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
     try {
       await Firebase.initializeApp();
     } catch (_) {
-      // Already initialized in this isolate or missing config.
+      await _stop();
+      return;
     }
     _accidentId = await FlutterForegroundTask.getData<String>(
       key: 'accidentId',
     );
     _truckId = await FlutterForegroundTask.getData<String>(key: 'truckId');
-    await _publishLocation();
+    if (_stopped) return;
+    if (_accidentId == null || _truckId == null) {
+      await _stop();
+      return;
+    }
+    _job = FirebaseFirestore.instance
+        .collection('accidents')
+        .doc(_accidentId)
+        .snapshots(includeMetadataChanges: true)
+        .listen((event) {
+          if (event.metadata.isFromCache) {
+            _active = false;
+            return;
+          }
+          final data = event.data();
+          if (data == null ||
+              data['assignedTruckId'] != _truckId ||
+              !AccidentStatus.fromString(data['status']?.toString())
+                  .isLiveTrackingStage) {
+            unawaited(_stop());
+            return;
+          }
+          _active = true;
+          unawaited(_publishLocation());
+        }, onError: (Object error) => unawaited(_stop()));
   }
 
   @override
@@ -40,7 +81,13 @@ class _TruckLocationTaskHandler extends TaskHandler {
   Future<void> _publishLocation() async {
     final accidentId = _accidentId;
     final truckId = _truckId;
-    if (accidentId == null || truckId == null || _publishing) return;
+    if (_stopped ||
+        !_active ||
+        accidentId == null ||
+        truckId == null ||
+        _publishing) {
+      return;
+    }
     _publishing = true;
 
     try {
@@ -55,9 +102,11 @@ class _TruckLocationTaskHandler extends TaskHandler {
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
         ),
       );
 
+      if (_stopped || !_active || !recentFix(pos) || pos.accuracy > 150) return;
       if (_lastSent != null) {
         final moved = Geolocator.distanceBetween(
           _lastSent!.latitude,
@@ -69,7 +118,7 @@ class _TruckLocationTaskHandler extends TaskHandler {
             _lastSentAt == null ||
             DateTime.now().difference(_lastSentAt!) >=
                 const Duration(seconds: 30);
-        if (moved < 5 && !heartbeatDue) return;
+        if (moved < 10 && !heartbeatDue) return;
       }
 
       await FirebaseFirestore.instance
@@ -79,7 +128,8 @@ class _TruckLocationTaskHandler extends TaskHandler {
             'truckId': truckId,
             'lat': pos.latitude,
             'lng': pos.longitude,
-            'heading': pos.heading,
+            'heading': pos.heading.isFinite ? pos.heading : 0,
+            'recordedAt': Timestamp.fromDate(pos.timestamp),
             'updatedAt': FieldValue.serverTimestamp(),
           });
       _lastSent = pos;
@@ -92,7 +142,10 @@ class _TruckLocationTaskHandler extends TaskHandler {
   }
 
   @override
-  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
+    _stopped = true;
+    await _job?.cancel();
+  }
 }
 
 class TruckLocationService {
