@@ -13,11 +13,12 @@ class AccidentRepository {
     FirebaseFirestore? firestore,
   }) : _apiClient = apiClient ?? ApiClient(),
        _cloudinary = cloudinary ?? CloudinaryService(apiClient ?? ApiClient()),
-       _firestore = firestore ?? FirebaseFirestore.instance;
+       _store = firestore;
 
   final ApiClient _apiClient;
   final CloudinaryService _cloudinary;
-  final FirebaseFirestore _firestore;
+  final FirebaseFirestore? _store;
+  FirebaseFirestore get _firestore => _store ?? FirebaseFirestore.instance;
 
   Future<String> createAccident({
     required String description,
@@ -27,6 +28,7 @@ class AccidentRepository {
     String address = '',
     List<XFile> photos = const [],
   }) async {
+    if (!validPoint(lat, lng)) throw ArgumentError('Invalid accident location');
     final photoUrls = <String>[];
     for (final file in photos.take(4)) {
       final url = await _cloudinary.uploadImage(file, folder: 'accidents');
@@ -38,7 +40,7 @@ class AccidentRepository {
       body: {
         'description': description.trim(),
         'incidentAt': incidentAt,
-        'location': {'lat': lat, 'lng': lng, 'address': address.trim()},
+        'location': accidentPayload(lat, lng, address),
         'photoUrls': photoUrls,
       },
     );
@@ -137,3 +139,6 @@ class AccidentRepository {
     );
   }
 }
+
+Map<String, dynamic> accidentPayload(double lat, double lng, String address) =>
+    {'lat': lat, 'lng': lng, 'address': address.trim()};

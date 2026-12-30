@@ -1,6 +1,9 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+
+import '../../accidents/domain/accident.dart';
 import '../../../core/config/app_config.dart';
 
 class OsrmRoute {
@@ -14,6 +17,10 @@ class OsrmRoute {
   final double durationSeconds;
   final double distanceMeters;
 
+  String get distanceLabel => distanceMeters < 1000
+      ? '${distanceMeters.round()} m'
+      : '${(distanceMeters / 1000).toStringAsFixed(1)} km';
+
   String get etaLabel {
     final mins = (durationSeconds / 60).ceil();
     if (mins <= 1) return '1 min';
@@ -26,12 +33,16 @@ class OsrmService {
 
   final http.Client _client;
   DateTime? _lastRequestAt;
-  static const _distance = Distance();
+  void dispose() => _client.close();
 
   Future<OsrmRoute?> fetchRoute({
     required LatLng origin,
     required LatLng destination,
   }) async {
+    if (!validPoint(origin.latitude, origin.longitude) ||
+        !validPoint(destination.latitude, destination.longitude)) {
+      return null;
+    }
     final now = DateTime.now();
     if (_lastRequestAt != null &&
         now.difference(_lastRequestAt!) < const Duration(seconds: 1)) {
@@ -47,10 +58,9 @@ class OsrmService {
     );
 
     try {
-      final res = await _client.get(
-        uri,
-        headers: {'User-Agent': AppConfig.osmUserAgent},
-      ).timeout(const Duration(seconds: 8));
+      final res = await _client
+          .get(uri, headers: {'User-Agent': AppConfig.osmUserAgent})
+          .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return null;
 
       final json = jsonDecode(res.body) as Map<String, dynamic>;
@@ -65,32 +75,30 @@ class OsrmService {
           .whereType<List<dynamic>>()
           .where((c) => c.length >= 2)
           .map(
-            (c) => LatLng(
-              (c[1] as num).toDouble(),
-              (c[0] as num).toDouble(),
-            ),
+            (c) => LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
           )
           .toList();
 
-      if (points.isEmpty) return null;
+      final duration = first['duration'];
+      final distance = first['distance'];
+      if (points.length < 2 ||
+          points.length != coords.length ||
+          points.any((p) => !validPoint(p.latitude, p.longitude)) ||
+          duration is! num ||
+          !duration.isFinite ||
+          duration < 0 ||
+          distance is! num ||
+          !distance.isFinite ||
+          distance < 0) {
+        return null;
+      }
       return OsrmRoute(
         points: points,
-        durationSeconds: (first['duration'] as num?)?.toDouble() ?? 0,
-        distanceMeters: (first['distance'] as num?)?.toDouble() ?? 0,
+        durationSeconds: duration.toDouble(),
+        distanceMeters: distance.toDouble(),
       );
     } catch (_) {
       return null;
     }
-  }
-
-  static bool isOffRoute(LatLng point, List<LatLng> routePoints) {
-    if (routePoints.isEmpty) return true;
-    var minMeters = double.infinity;
-    for (final p in routePoints) {
-      final d = _distance.as(LengthUnit.Meter, point, p);
-      if (d < minMeters) minMeters = d;
-      if (minMeters <= 80) return false;
-    }
-    return minMeters > 80;
   }
 }

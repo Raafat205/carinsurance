@@ -130,6 +130,10 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(accident.description),
+                        if (point != null)
+                          SelectableText(
+                            '${point.latitude}, ${point.longitude}',
+                          ),
                         if (accident.location.address.isNotEmpty) ...[
                           const SizedBox(height: 6),
                           Text('Location: ${accident.location.address}'),
@@ -164,7 +168,7 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                       child: FlutterMap(
                         options: MapOptions(
                           initialCenter: point,
-                          initialZoom: 14,
+                          initialZoom: 16,
                         ),
                         children: [
                           NavigationMapLayer(
@@ -173,6 +177,7 @@ class _AccidentDetailScreenState extends ConsumerState<AccidentDetailScreen> {
                                 markers: [
                                   Marker(
                                     point: point,
+                                    alignment: Alignment.topCenter,
                                     width: 36,
                                     height: 36,
                                     child: const Icon(

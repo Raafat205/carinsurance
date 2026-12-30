@@ -4,11 +4,15 @@ import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../accidents/domain/accident.dart';
+
+import '../../accidents/presentation/accident_providers.dart';
+import '../data/truck_location_service.dart';
 import '../data/osrm_service.dart';
 import 'navigation_map_style.dart';
 
@@ -33,7 +37,9 @@ class LiveTrackingMap extends StatelessWidget {
       return const Center(child: Text('Destination location is unavailable.'));
     }
     final map = _TrackingMapView(
-      key: ValueKey('${accident.id}-$deviceLocation'),
+      key: ValueKey(
+        '${accident.id}-$deviceLocation-${accident.assignedTruckId}-${accident.status}-${destination.lat}-${destination.lng}',
+      ),
       accident: accident,
       expanded: expanded,
       deviceLocation: deviceLocation,
@@ -71,7 +77,28 @@ class _TrackingMapViewState extends State<_TrackingMapView>
   DateTime? _updated;
   double _heading = 0;
   String? _locationError;
-  bool _fetching = false;
+  bool _fetching = false, _failed = false, _expanded = false;
+  int _generation = 0;
+  Timer? _expiry;
+  LatLng? _routeOrigin;
+  bool get _stale => staleTracking(_updated, DateTime.now());
+  bool get _active =>
+      widget.accident.status.isLiveTrackingStage ||
+      (widget.deviceLocation &&
+          widget.accident.status == AccidentStatus.accepted);
+  void _clear([String? message]) {
+    _generation++;
+    _expiry?.cancel();
+    _truck = null;
+    _updated = null;
+    _route = null;
+    _routeOrigin = null;
+    _failed = false;
+    _fetching = false;
+    _lastRouteFetch = null;
+    _locationError = message;
+  }
+
   bool _follow = true;
   bool _mapReady = false;
 
@@ -95,10 +122,14 @@ class _TrackingMapViewState extends State<_TrackingMapView>
   }
 
   Future<void> _subscribe() async {
-    await _subscription?.cancel();
+    final previous = _subscription;
     _subscription = null;
-    if (!mounted) return;
-    setState(() => _locationError = null);
+    final request = ++_generation;
+    await previous?.cancel();
+    if (!mounted || request != _generation || _expanded) return;
+    setState(_clear);
+    if (!_active) return;
+    final generation = _generation;
     if (!widget.deviceLocation) {
       _subscription = FirebaseFirestore.instance
           .collection('liveLocations')
@@ -107,11 +138,18 @@ class _TrackingMapViewState extends State<_TrackingMapView>
           .listen(
             (snapshot) {
               final data = snapshot.data();
-              if (data != null) _receiveLocation(data);
+              if (!mounted || _expanded) return;
+              if (data == null ||
+                  widget.accident.assignedTruckId == null ||
+                  data['truckId'] != widget.accident.assignedTruckId) {
+                setState(_clear);
+                return;
+              }
+              _receiveLocation(data);
             },
             onError: (Object error) {
               if (mounted) {
-                setState(() => _locationError = 'Live GPS is unavailable.');
+                setState(() => _clear('Live GPS is unavailable.'));
               }
             },
           );
@@ -129,12 +167,12 @@ class _TrackingMapViewState extends State<_TrackingMapView>
           permission == LocationPermission.deniedForever) {
         throw const _DeviceGpsException('Location permission is required.');
       }
-      if (!mounted) return;
+      if (!mounted || generation != _generation || _expanded) return;
       _subscription =
           Geolocator.getPositionStream(
             locationSettings: const LocationSettings(
               accuracy: LocationAccuracy.bestForNavigation,
-              distanceFilter: 3,
+              distanceFilter: 8,
             ),
           ).listen(
             (Position position) {
@@ -147,7 +185,7 @@ class _TrackingMapViewState extends State<_TrackingMapView>
             },
             onError: (Object error) {
               if (mounted) {
-                setState(() => _locationError = 'Could not read device GPS.');
+                setState(() => _clear('Could not read device GPS.'));
               }
             },
           );
@@ -158,16 +196,6 @@ class _TrackingMapViewState extends State<_TrackingMapView>
             ? error.message
             : 'Could not read device GPS.',
       );
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _TrackingMapView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.accident.status != widget.accident.status) {
-      _route = null;
-      _lastRouteFetch = null;
-      if (_truck != null) _updateRoute(_truck!);
     }
   }
 
@@ -182,12 +210,37 @@ class _TrackingMapViewState extends State<_TrackingMapView>
   }
 
   void _receiveLocation(Map<String, dynamic> data) {
-    if (!mounted || data['lat'] is! num || data['lng'] is! num) return;
-    final next = LatLng(
-      (data['lat'] as num).toDouble(),
-      (data['lng'] as num).toDouble(),
-    );
-    final timestamp = data['updatedAt'];
+    if (!mounted || _expanded) return;
+    final location = AccidentLocation.fromMap(data);
+    if (!location.hasCoordinates) {
+      setState(() => _clear('Invalid GPS position'));
+      return;
+    }
+    final next = LatLng(location.lat, location.lng);
+    final timestamp = data['recordedAt'] ?? data['updatedAt'];
+    final time = timestamp is Timestamp ? timestamp.toDate() : null;
+    if (_updated != null &&
+        time != null &&
+        time.isBefore(_updated!) &&
+        !staleTracking(_updated, DateTime.now())) {
+      return;
+    }
+    _expiry?.cancel();
+    if (!staleTracking(time, DateTime.now())) {
+      _expiry = Timer(
+        time!
+            .add(const Duration(minutes: 2, seconds: 1))
+            .difference(DateTime.now()),
+        () {
+          if (mounted) {
+            setState(() {
+              _route = null;
+              _lastRouteFetch = null;
+            });
+          }
+        },
+      );
+    }
     final heading = data['heading'];
     final first = _truck == null;
     final changed = _truck != next;
@@ -203,7 +256,8 @@ class _TrackingMapViewState extends State<_TrackingMapView>
     }
     final from = _animatedPosition ?? next;
     setState(() {
-      _updated = timestamp is Timestamp ? timestamp.toDate() : null;
+      _updated = time;
+      if (_stale) _route = null;
       _locationError = null;
       if (changed) {
         _from = from;
@@ -216,7 +270,10 @@ class _TrackingMapViewState extends State<_TrackingMapView>
         if (first) {
           _fitJourney();
         } else {
-          _map.move(next, _map.camera.zoom);
+          if (const Distance().as(LengthUnit.Meter, _map.camera.center, next) >
+              20) {
+            _map.move(next, _map.camera.zoom);
+          }
         }
       }
     }
@@ -225,27 +282,65 @@ class _TrackingMapViewState extends State<_TrackingMapView>
 
   Future<void> _updateRoute(LatLng position) async {
     final now = DateTime.now();
-    if (_fetching ||
+    if (_stale ||
+        !_active ||
+        _fetching ||
+        (_route != null &&
+            _routeOrigin != null &&
+            const Distance().as(LengthUnit.Meter, _routeOrigin!, position) <
+                50) ||
         (_lastRouteFetch != null &&
             now.difference(_lastRouteFetch!) < const Duration(seconds: 30))) {
       return;
     }
     _lastRouteFetch = now;
     _fetching = true;
+    final generation = _generation;
+    _routeOrigin = position;
     final destination = _destination;
     final route = await _osrm.fetchRoute(
       origin: position,
       destination: destination,
     );
-    if (!mounted) return;
+    if (!mounted || generation != _generation) return;
     setState(() {
       _fetching = false;
-      if (destination == _destination && route != null) _route = route;
+      _failed = route == null;
+      _route = _stale ? null : route;
     });
-    if (destination != _destination) {
-      _lastRouteFetch = null;
-      if (_truck != null) _updateRoute(_truck!);
-    }
+  }
+
+  Future<void> _expand() async {
+    final id = widget.accident.id;
+    setState(() {
+      _expanded = true;
+      _clear();
+    });
+    await _subscription?.cancel();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Live truck tracking')),
+          body: Consumer(
+            builder: (context, ref, _) {
+              final current = ref.watch(accidentDetailProvider(id));
+              return current.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (_, _) =>
+                    const Center(child: Text('Tracking unavailable')),
+                data: (job) => job == null || !job.status.isLiveTrackingStage
+                    ? const Center(child: Text('Tracking ended'))
+                    : LiveTrackingMap(accident: job, expanded: true),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _expanded = false);
+    _subscribe();
   }
 
   void _fitJourney() {
@@ -272,6 +367,8 @@ class _TrackingMapViewState extends State<_TrackingMapView>
 
   @override
   void dispose() {
+    _expiry?.cancel();
+    _osrm.dispose();
     _subscription?.cancel();
     _animation.dispose();
     _map.dispose();
@@ -281,19 +378,24 @@ class _TrackingMapViewState extends State<_TrackingMapView>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final stale =
-        _updated != null &&
-        DateTime.now().difference(_updated!) > const Duration(minutes: 2);
+    final stale = _stale;
+
+    final accident = widget.accident.location;
+    final shop = widget.accident.mechanicLocation;
     final status =
         _locationError ??
-        (_truck == null
+        (!_active
+            ? 'Tracking ended'
+            : _truck == null
             ? (widget.deviceLocation
                   ? 'Waiting for device GPS'
                   : 'Waiting for truck GPS')
             : stale
-            ? 'Last known location'
+            ? 'Last known location - GPS stale'
+            : _failed
+            ? 'Driving route unavailable'
             : _route != null
-            ? 'ETA ${_route!.etaLabel}'
+            ? '${_route!.distanceLabel} | ETA ${_route!.etaLabel}'
             : widget.deviceLocation
             ? 'Device GPS'
             : 'Truck location live');
@@ -310,7 +412,7 @@ class _TrackingMapViewState extends State<_TrackingMapView>
               maxZoom: 19,
               onMapReady: () {
                 _mapReady = true;
-                if (_truck != null) _fitJourney();
+                if (_truck != null && _follow) _fitJourney();
               },
               onPositionChanged: (camera, hasGesture) {
                 if (hasGesture && _follow) setState(() => _follow = false);
@@ -344,21 +446,34 @@ class _TrackingMapViewState extends State<_TrackingMapView>
                     ),
                   MarkerLayer(
                     markers: [
-                      Marker(
-                        point: _destination,
-                        width: 20,
-                        height: 20,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: NavigationMapStyle.routeBlue,
-                              width: 5,
+                      if (accident.hasCoordinates)
+                        Marker(
+                          point: LatLng(accident.lat, accident.lng),
+                          width: 42,
+                          height: 42,
+                          alignment: Alignment.topCenter,
+                          child: const Icon(
+                            Icons.location_pin,
+                            color: Colors.red,
+                            size: 42,
+                            semanticLabel: 'Accident',
+                          ),
+                        ),
+                      if (shop != null && shop.hasCoordinates)
+                        Marker(
+                          point: LatLng(shop.lat, shop.lng),
+                          width: 34,
+                          height: 34,
+                          child: const CircleAvatar(
+                            backgroundColor: Colors.teal,
+                            child: Icon(
+                              Icons.build,
+                              color: Colors.white,
+                              size: 20,
+                              semanticLabel: 'Mechanic',
                             ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                   AnimatedBuilder(
@@ -438,21 +553,17 @@ class _TrackingMapViewState extends State<_TrackingMapView>
                   if (!widget.expanded)
                     IconButton(
                       tooltip: 'Expand map',
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => Scaffold(
-                            appBar: AppBar(
-                              title: const Text('Live truck tracking'),
-                            ),
-                            body: LiveTrackingMap(
-                              accident: widget.accident,
-                              expanded: true,
-                              deviceLocation: widget.deviceLocation,
-                            ),
-                          ),
-                        ),
-                      ),
+                      onPressed: _expand,
                       icon: const Icon(Icons.fullscreen),
+                    ),
+                  if (_failed && _truck != null && !_stale)
+                    IconButton(
+                      tooltip: 'Retry route',
+                      onPressed: () {
+                        _lastRouteFetch = null;
+                        _updateRoute(_truck!);
+                      },
+                      icon: const Icon(Icons.route),
                     ),
                   if (_locationError != null)
                     IconButton(

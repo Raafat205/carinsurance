@@ -80,6 +80,15 @@ enum AccidentStatus {
       this == AccidentStatus.declined || this == AccidentStatus.completed;
 }
 
+double _number(Object? value) => value is num ? value.toDouble() : double.nan;
+
+bool validPoint(double lat, double lng) =>
+    lat.isFinite &&
+    lng.isFinite &&
+    lat.abs() <= 90 &&
+    lng.abs() <= 180 &&
+    !(lng == 0 && (lat == 20 || lat == 0));
+
 class AccidentLocation {
   const AccidentLocation({
     required this.lat,
@@ -91,13 +100,12 @@ class AccidentLocation {
   final double lng;
   final String address;
 
-  bool get hasCoordinates =>
-      lat.isFinite && lng.isFinite && lat.abs() <= 90 && lng.abs() <= 180;
+  bool get hasCoordinates => validPoint(lat, lng);
 
   factory AccidentLocation.fromMap(Map<String, dynamic> map) {
     return AccidentLocation(
-      lat: (map['lat'] as num?)?.toDouble() ?? double.nan,
-      lng: (map['lng'] as num?)?.toDouble() ?? double.nan,
+      lat: _number(map['lat']),
+      lng: _number(map['lng']),
       address: (map['address'] ?? '').toString(),
     );
   }
@@ -144,8 +152,7 @@ class MechanicShop {
   final double lat;
   final double lng;
 
-  bool get hasCoordinates =>
-      lat.isFinite && lng.isFinite && lat.abs() <= 90 && lng.abs() <= 180;
+  bool get hasCoordinates => validPoint(lat, lng);
 
   factory MechanicShop.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -155,8 +162,8 @@ class MechanicShop {
       id: doc.id,
       name: (data['name'] ?? '').toString(),
       address: (data['address'] ?? '').toString(),
-      lat: (data['lat'] as num?)?.toDouble() ?? double.nan,
-      lng: (data['lng'] as num?)?.toDouble() ?? double.nan,
+      lat: _number(data['lat']),
+      lng: _number(data['lng']),
     );
   }
 }

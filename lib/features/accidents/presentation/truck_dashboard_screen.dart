@@ -33,8 +33,15 @@ class _TruckDashboardScreenState extends ConsumerState<TruckDashboardScreen> {
         actions: [
           IconButton(
             tooltip: 'Sign Out',
-            onPressed: () =>
-                ref.read(authControllerProvider.notifier).signOut(),
+            onPressed: () async {
+              try {
+                await TruckLocationService.stopSharing();
+              } finally {
+                if (context.mounted) {
+                  ref.read(authControllerProvider.notifier).signOut();
+                }
+              }
+            },
             icon: const Icon(Icons.logout),
           ),
         ],
@@ -144,7 +151,9 @@ class TruckJobDetailScreen extends ConsumerWidget {
                 child: LiveTrackingMap(
                   accident: job,
                   expanded: true,
-                  deviceLocation: true,
+                  deviceLocation:
+                      job.status == AccidentStatus.accepted ||
+                      job.status.isLiveTrackingStage,
                 ),
               ),
               Padding(

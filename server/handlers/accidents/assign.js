@@ -1,3 +1,4 @@
+import { validPoint } from '../../lib/coordinates.js';
 import { db, FieldValue } from '../../lib/firebase.js';
 import {
   handleError,
@@ -48,8 +49,7 @@ export default async function handler(req, res) {
 
     const truck = truckSnap.data();
     const shop = shopSnap.data();
-    if (!Number.isFinite(shop.lat) || !Number.isFinite(shop.lng) ||
-        Math.abs(shop.lat) > 90 || Math.abs(shop.lng) > 180) {
+    if (!validPoint(shop.lat, shop.lng)) {
       return sendJson(res, 400, { error: 'The mechanic shop needs valid GPS coordinates.' });
     }
 
